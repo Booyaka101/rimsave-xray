@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.5.0 - 2026-12-20
+
+Conservative streaming `.rws` pruner and tick-normalized autosave-series leak slope.
+
+- Added conservative streaming mark-and-sweep pruner (`src/rimsavexray/prune.py`, wired
+  into `rimsavexray --prune`, `--prune-out`, `--dry-run`):
+  - Never modifies the source save in place; rejects overwriting the source path and
+    verifies the source SHA-256 is identical before and after pruning.
+  - Writes a verified copy (`<stem>.pruned.rws` by default, or `--prune-out`, preserving
+    gzip when the output ends in `.gz`) and validates it with `stream_scan()`.
+  - Strictly targets unreferenced top-level map `Filth_*` things and provably
+    zero-referenced dead world pawns (checking all nested apparel/inventory/hediff IDs
+    across the full save XML, excluding `<pawnsForcefullyKeptAsWorldPawns>` and player
+    faction pawns by default), emitting an explicit reference-graph proof (`retainedByRef`,
+    `prunedIds`, `filthPruned`, `deadPawnsPruned`, `bytesSaved`).
+- Added tick-normalized autosave-series leak slope analysis (`src/rimsavexray/drift.py`,
+  wired into `examples/save-drift-check.py` and `rimsavexray --series`), computing
+  bytes/day and counts/day normalized to RimWorld's 60,000-tick in-game day (exact
+  delta/day for 2 saves, OLS regression slope and R^2 for 3+ saves) plus owning-mod
+  attribution ranked by leaked bytes/day.
+
 ## 1.4.1 - 2026-10-13
 
 Review loop over 1.4.0.
