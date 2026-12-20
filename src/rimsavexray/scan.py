@@ -210,6 +210,20 @@ class _NotASave(Exception):
     pass
 
 
+def is_self_closing_tag(buf: bytearray, buf_start: int, start_idx: int) -> bool:
+    """Return True if the start tag at start_idx ends with '/>'.
+
+    RimWorld save attributes never contain '>', so the first '>' after the
+    tag's '<' closes the start tag.
+    """
+    off = start_idx - buf_start
+    if off < 0:
+        return False
+    chunk = buf[off:off + 4096]
+    gt = chunk.find(b">")
+    return gt > 0 and chunk[gt - 1:gt] == b"/"
+
+
 class _Scanner:
     """SAX walk over the save. Counters key off the element stack; byte spans
     come from expat's CurrentByteIndex at the events of attributed elements."""
@@ -236,17 +250,7 @@ class _Scanner:
     # -- stream window -----------------------------------------------------
 
     def _self_closing(self, start_idx: int) -> bool:
-        """Does the start tag at start_idx end with '/>' ?
-
-        RimWorld save attributes never contain '>', so the first '>' after the
-        tag's '<' closes the start tag.
-        """
-        off = start_idx - self.buf_start
-        if off < 0:
-            return False
-        chunk = self.buf[off:off + 4096]
-        gt = chunk.find(b">")
-        return gt > 0 and chunk[gt - 1:gt] == b"/"
+        return is_self_closing_tag(self.buf, self.buf_start, start_idx)
 
     # -- expat handlers ------------------------------------------------------
 

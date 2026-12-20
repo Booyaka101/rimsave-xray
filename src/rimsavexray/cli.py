@@ -15,7 +15,7 @@ import time
 import webbrowser
 from pathlib import Path
 
-from . import __version__, mods as mods_mod, report as report_mod, rules as rules_mod
+from . import __version__, drift as drift_mod, mods as mods_mod, prune as prune_mod, report as report_mod, rules as rules_mod
 from .discover import find_game, list_saves, resolve_save, saves_dir
 from .errors import UserError
 from .scan import stream_scan
@@ -96,8 +96,73 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--list", action="store_true", help="list the saves in the Saves folder and exit")
     parser.add_argument("--open", action="store_true",
                         help="open the HTML report in your browser when done")
+    parser.add_argument("--prune", action="store_true",
+                        help="conservatively prune unreferenced Filth_* and zero-referenced dead "
+                             "world pawns to a verified copy (never modifies source in place)")
+    parser.add_argument("--prune-out", metavar="FILE", default=None,
+                        help="output path for pruned save copy (default: <stem>.pruned.rws; "
+                             "ending in .gz writes gzipped XML; implies --prune)")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="preview pruning without writing any file and report reference-graph "
+                             "proof (implies --prune)")
+    parser.add_argument("--series", metavar="SAVE", nargs="+", default=None,
+                        help="compare 2+ saves sorted by ticksGame and report tick-normalized "
+                             "leak slopes (bytes/day, counts/day) and mod attribution")
     parser.add_argument("--version", action="version", version=f"rimsavexray {__version__}")
     return parser
+
+
+def _find_game_optional(explicit: str | None, *, strict_explicit: bool = True) -> tuple[object | None, list[str]]:
+    warnings: list[str] = []
+    try:
+        return find_game(Path(explicit) if explicit else None), warnings
+    except UserError as exc:
+        if explicit and strict_explicit:
+            raise
+        warnings.append(
+            f"mods could not be attributed by owner: {exc} Counts and bytes are still exact.")
+        return None, warnings
+
+
+def _run_prune(args: argparse.Namespace, interactive: bool) -> int:
+    save_path = _prompt_save() if interactive else resolve_save(args.save)
+    result = prune_mod.prune_save(
+        save_path,
+        output_path=args.prune_out,
+        dry_run=args.dry_run,
+    )
+    if args.json:
+        payload = {
+            "rimsavexray": __version__,
+            "prune": result.to_dict(),
+        }
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0
+    for line in prune_mod.format_prune_lines(result):
+        print(line)
+    return 0
+
+
+def _run_series(args: argparse.Namespace) -> int:
+    raw_saves = ([args.save] if args.save is not None else []) + list(args.series)
+    if len(raw_saves) < 2:
+        raise UserError("--series requires at least 2 saves.")
+    resolved = [resolve_save(item) for item in raw_saves]
+    game, warnings = _find_game_optional(args.game)
+    series = drift_mod.analyze_series(resolved, game=game)
+    if args.json:
+        payload = {
+            "rimsavexray": __version__,
+            "series": series.to_dict(),
+            "warnings": warnings + series.warnings,
+        }
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0
+    for line in drift_mod.format_drift_lines(series):
+        print(line)
+    for warning in warnings:
+        print(f"note: {warning}", file=sys.stderr)
+    return 0
 
 
 def run(args: argparse.Namespace) -> int:
@@ -106,15 +171,18 @@ def run(args: argparse.Namespace) -> int:
         for p in list_saves():
             print(f"{p.name}  ({p.stat().st_size / (1 << 20):.1f} MB)")
         return 0
-    save_path = _prompt_save() if interactive else resolve_save(args.save)
 
-    game = None
-    attribution_warnings: list[str] = []
-    try:
-        game = find_game(Path(args.game) if args.game else None)
-    except UserError as exc:
-        attribution_warnings.append(
-            f"mods could not be attributed by owner: {exc} Counts and bytes are still exact.")
+    want_prune = bool(args.prune or args.prune_out is not None or args.dry_run)
+    want_series = args.series is not None
+    if want_prune and want_series:
+        raise UserError("--prune and --series cannot be combined.")
+    if want_prune:
+        return _run_prune(args, interactive)
+    if want_series:
+        return _run_series(args)
+
+    save_path = _prompt_save() if interactive else resolve_save(args.save)
+    game, attribution_warnings = _find_game_optional(args.game, strict_explicit=False)
 
     result = stream_scan(save_path)
     attribution = mods_mod.attribute(result, game)
