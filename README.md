@@ -1,62 +1,178 @@
-# rimsave-xray
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset=".github/assets/banner-light.svg" />
+  <img alt="rimsave-xray: Read-only RimWorld save profiler" src=".github/assets/banner-light.svg" width="100%" />
+</picture>
 
-See inside your RimWorld save. A read-only Windows tool that takes one `.rws`
-save and tells you where every byte went and what is eating your ticks: a
-terminal summary plus a self-contained HTML report, attributing bytes per
-section and per mod, with a ranked fix list.
+<p align="center">
+  <a href="#quick-start"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/btn-1-dark.svg" /><source media="(prefers-color-scheme: light)" srcset=".github/assets/btn-1-light.svg" /><img alt="Install Exe" src=".github/assets/btn-1-light.svg" height="34" /></picture></a>&nbsp;&nbsp;<a href="https://github.com/Booyaka101/rimsave-xray/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/btn-2-dark.svg" /><source media="(prefers-color-scheme: light)" srcset=".github/assets/btn-2-light.svg" /><img alt="Release v1.5.0" src=".github/assets/btn-2-light.svg" height="34" /></picture></a>&nbsp;&nbsp;<a href="https://pypi.org/project/rimsavexray/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/btn-3-dark.svg" /><source media="(prefers-color-scheme: light)" srcset=".github/assets/btn-3-light.svg" /><img alt="PyPI Package" src=".github/assets/btn-3-light.svg" height="34" /></picture></a>
+</p>
 
-It never writes to the save or the game folder. It prints the save's SHA-256
-before and after the scan into the report so you can check.
+<p align="center">
+  <a href="https://github.com/Booyaka101/rimsave-xray/releases/latest"><img alt="Latest Release" src="https://img.shields.io/github/v/release/Booyaka101/rimsave-xray?style=flat-square&amp;label=release&amp;labelColor=181816&amp;color=c24d2c" /></a>
+  <a href="https://github.com/Booyaka101/rimsave-xray/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/Booyaka101/rimsave-xray/ci.yml?branch=main&amp;style=flat-square&amp;label=ci&amp;labelColor=181816&amp;color=1f6f4a" /></a>
+  <a href="https://pypi.org/project/rimsavexray/"><img alt="PyPI" src="https://img.shields.io/pypi/v/rimsavexray?style=flat-square&amp;label=pypi&amp;labelColor=181816&amp;color=5c5a54" /></a>
+  <a href="LICENSE"><img alt="License MIT" src="https://img.shields.io/badge/license-MIT-5c5a54?style=flat-square&amp;labelColor=181816" /></a>
+</p>
 
-## The problem it solves
+<p align="center">
+  <a href="#quick-start">Quick Start</a>&nbsp;&middot;&nbsp;<a href="#pipeline">Pipeline</a>&nbsp;&middot;&nbsp;<a href="#rules">Rules</a>&nbsp;&middot;&nbsp;<a href="#telemetry">Telemetry</a>&nbsp;&middot;&nbsp;<a href="#reference">Reference</a>
+</p>
 
-Your autosave is 200 MB and the game hitches when it writes. The usual advice
-is "check the save file size" or "disable half your mods", which is an evening
-of guessing. The runtime profilers (Dubs Performance Analyzer is the big one)
-tell you what code is slow while the game runs, but nothing tells you what is
-inside the save itself: which mod's things own the bytes, how many world pawns
-are still tracked, how much filth is lying around. rimsave-xray reads the save
-file once and answers exactly that.
+See inside your RimWorld save. **rimsave-xray** takes one `.rws` (or `.rws.gz`) save file and tells you where every byte went and what is eating your ticks: a terminal summary plus a self-contained HTML report attributing bytes per section, per mod, and per component, with a ranked fix list.
 
-## Install
+It never writes to the save or the game folder during scans, and it prints the save's SHA-256 before and after the scan so you can verify it yourself. Your autosave is 200 MB and hitches when it writes; runtime profilers like Dubs Performance Analyzer show what code is slow while the game runs, but nothing tells you which mod's things, world pawns, or filth own the bytes inside the file itself.
 
-You need Windows and RimWorld 1.5+ (1.6 and the 1.7 unstable beta included).
-The scan itself works on any RimWorld save back to 1.3. The 1.7 fixtures in
-the test suite are from build 1.7.4976; 1.7 structural mappings may extend
-as the beta stabilizes toward the main branch, and anything not yet mapped
-in a 1.7 save is reported as such rather than guessed at.
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/report-top.png" alt="HTML report overview showing read-only SHA-256 proof, section byte bars, and map counts" width="100%" /><br />
+      <sub>Read-only SHA-256 proof, byte bars per section, and map breakdown</sub>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/report-defs.png" alt="HTML report Top 25 defs by bytes table attributed to owning mods" width="100%" /><br />
+      <sub>Top 25 defs by bytes with load-order mod attribution</sub>
+    </td>
+  </tr>
+</table>
 
-The easy way is `rimsavexray.exe` from the
-[latest release](https://github.com/Booyaka101/rimsave-xray/releases/latest).
-It needs nothing else installed. Double-click it and it lists your saves,
-asks which one to scan, shows the summary, and waits for Enter before the
-window closes. The exe isn't signed, so Windows SmartScreen may warn
-the first time ("More info", then "Run anyway"). If something blocks
-unsigned programs outright, the pip install below works around that.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/demo-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset=".github/assets/demo-light.svg" />
+  <img alt="Terminal replay scanning Tribe of Estian.rws" src=".github/assets/demo-light.svg" width="100%" />
+</picture>
 
-With Python 3.11 or newer from
-[python.org](https://www.python.org/downloads/) (tick "Add python.exe to PATH"
-in its installer):
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/divider-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset=".github/assets/divider-light.svg" />
+  <img alt="" src=".github/assets/divider-light.svg" width="100%" />
+</picture>
 
-```
+## Quick Start
+
+Requires Windows and RimWorld 1.5+ (1.6 and the 1.7 unstable beta included). The scanner itself works on any RimWorld save back to 1.3; the 1.7 test fixtures are from build `1.7.4976`, and anything not yet mapped in a future 1.7 build is reported explicitly rather than guessed at.
+
+**Option 1: Standalone exe (no Python needed)**
+
+Download `rimsavexray.exe` from the [latest release](https://github.com/Booyaka101/rimsave-xray/releases/latest) and double-click it. It lists your saves with sizes and dates, asks which one to scan, prints the summary, and waits for Enter before closing. The exe is unsigned, so Windows SmartScreen may prompt the first time ("More info", then "Run anyway").
+
+**Option 2: pip install (Python 3.11+)**
+
+Install Python 3.11 or newer from [python.org](https://www.python.org/downloads/) with "Add python.exe to PATH" checked, then run:
+
+```powershell
 py -m pip install rimsavexray
 ```
 
-Then `rimsavexray` runs from anywhere (`py -m rimsavexray` works the same).
+Then scan a save by in-game name, full path, folder, or `.rws.gz` archive (`py -m rimsavexray` works the same; no argument picks the newest save):
 
-## Use it
-
-Point it at a save. A path, a folder, or the in-game save name all work:
-
-```
+```powershell
 rimsavexray "Tribe of Estian"
 rimsavexray "C:\Users\me\...\Saves\Autosave-1.rws"
 rimsavexray "demosave 1.rws.gz"
 ```
 
-On a 42.6 MB, 815-mod save:
+As of `v1.5.0`, you can also preview conservative copy-only pruning (`--dry-run` / `--prune`) or compute tick-normalized leak slopes across 2+ saves (`--series`):
 
+```powershell
+rimsavexray "Autosave-1.rws" --dry-run
+rimsavexray --series Autosave-1.rws Autosave-2.rws Autosave-3.rws
 ```
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/divider-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset=".github/assets/divider-light.svg" />
+  <img alt="" src=".github/assets/divider-light.svg" width="100%" />
+</picture>
+
+## Pipeline
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/pipeline-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset=".github/assets/pipeline-light.svg" />
+  <img alt="Five-stage architecture: Stream, Attribute, Evaluate, Report, and Prune/Drift" src=".github/assets/pipeline-light.svg" width="100%" />
+</picture>
+
+The scanner walks the save once with Python's standard-library streaming XML parser and never builds a DOM tree, so a 400 MB save parses in well under a minute using under 50 MB of memory (gated in CI by `tests/test_perf.py`). Every byte lands in exactly one section (`meta`, `game`, `world`, `maps`).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/divider-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset=".github/assets/divider-light.svg" />
+  <img alt="" src=".github/assets/divider-light.svg" width="100%" />
+</picture>
+
+## Rules
+
+Every finding prints the exact counted number it fired on.
+
+| rule | fires when | says |
+| --- | --- | --- |
+| `world-pawns` | over 800 world pawns outside your faction | how many are tracked, dead, and holding apparel; dev-mode "Clean up world pawns" |
+| `floor-items` | over 20000 items on maps | consolidate or sell |
+| `filth` | over 5000 filth | clean it or use a filth-clearing mod |
+| `apparel-on-corpses` | over 2000 apparel items on dead pawns | strip or destroy corpses |
+| `save-bytes-by-mod` | one mod over 15% of save bytes | which mod owns how many MB |
+| `component-bytes` | one component Class over 3% of save bytes | which mod component quietly holds the bytes |
+| `autosave-size` | file over 150 MB | load time and autosave hitch |
+
+Example drift measured on real RimWorld saves (`examples/save-drift-check.py`):
+
+```diff
+# RimWorld autosave rotation & 1.6 -> 1.7 migration examples
+- BurnedTree    -39 KB   (cleared after fire)
++ Filth_Ash     +43 KB   (fire aftermath)
++ Quail         +39 KB   (wildlife arriving)
+- Seasonal grass -260 KB (winter die-back)
+- 1.6 -> 1.7    -2.7 MB  (mostly plants and filth on our real test save)
+```
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/divider-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset=".github/assets/divider-light.svg" />
+  <img alt="" src=".github/assets/divider-light.svg" width="100%" />
+</picture>
+
+## Telemetry
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/metrics-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset=".github/assets/metrics-light.svg" />
+  <img alt="Measured byte distribution from Tribe of Estian.rws" src=".github/assets/metrics-light.svg" width="100%" />
+</picture>
+
+Bars above reflect the real `Tribe of Estian.rws` scan (`42.6 MB`, RimWorld `1.5.4297 rev1079`, `815` mods, `18,303,663` ticks, `37,032` map things, `27` world pawns). In CI, `tests/test_perf.py` enforces a 400 MB synthetic-save gate of `< 60 s` and `< 500 MB` RSS across Python 3.11, 3.12, and 3.13.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/divider-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset=".github/assets/divider-light.svg" />
+  <img alt="" src=".github/assets/divider-light.svg" width="100%" />
+</picture>
+
+## Reference
+
+<details><summary><strong>CLI options &amp; v1.5.0 flags</strong></summary>
+
+```text
+--json            print the full result as JSON (same numbers as the HTML)
+--out FILE        where to write the report (default: rimsavexray-report.html; --out none skips it)
+--game PATH       the RimWorld install folder, if Steam isn't findable
+--list            list the saves in the game's Saves folder
+--open            open the report in the browser when done
+--prune           conservatively prune unreferenced Filth_* and zero-referenced dead world pawns
+                  to a verified copy (never modifies source in place)
+--prune-out FILE  output path for pruned save copy (default: <stem>.pruned.rws; .gz writes gzip)
+--dry-run         preview pruning without writing any file and print reference-graph proof
+--series SAVE...  compare 2+ saves sorted by ticksGame and report tick-normalized leak slopes
+--version         show installed rimsavexray version and exit
+```
+
+`--prune` and `--series` cannot be combined. `--prune` rejects overwriting the source path, verifies the source SHA-256 before and after, checks nested apparel/inventory/hediff IDs across the full save XML (excluding `<pawnsForcefullyKeptAsWorldPawns>` and player faction pawns by default), validates the copy with `stream_scan()`, and emits `retainedByRef`, `prunedIds`, `filthPruned`, `deadPawnsPruned`, and `bytesSaved`.
+
+</details>
+
+<details><summary><strong>Full terminal output (Tribe of Estian.rws, 42.6 MB, 815 mods)</strong></summary>
+
+```text
 save        C:\Users\...\Saves\Tribe of Estian.rws
 file size   42.6 MB
 gameVersion 1.5.4297 rev1079   ticks 18303663
@@ -77,120 +193,63 @@ read-only   SHA-256 before 9a6479a92635d9817621bd65e3ad28bbb1309ae683ee649202ae4
 report      rimsavexray-report.html
 ```
 
-The HTML report (written next to the program, `--out` to place it elsewhere)
-has the byte bars per section, per map, the Top 25 defs by bytes with the mod
-that owns each, every mod by bytes owned, the ranked fix list, and the world
-pawn breakdown by faction:
+The HTML report (`--out` to place it elsewhere) includes byte bars per section, per map, the Top 25 defs by bytes with owning mods, every mod by bytes owned, the ranked fix list, and the world pawn breakdown by faction.
 
-![report](docs/report-top.png)
+</details>
 
-![defs and mods](docs/report-defs.png)
+<details><summary><strong>How attribution works</strong></summary>
 
-Options:
+Every map thing and every world pawn is measured to the byte and attributed to its def. Def-to-mod mapping comes from the save itself: `meta/modIds` gives the load order, and for every installed mod listed there, `Defs/**/*.xml` and any defs inserted or replaced by `Patches/*.xml` are read. When two mods define the same `defName`, the last one in load order owns it, matching how RimWorld resolves it.
 
-```
---json        print the full result as JSON (same numbers as the HTML)
---out FILE    where to write the report; --out none skips it
---game PATH   the RimWorld install folder, if Steam isn't findable
---list        list the saves in the game's Saves folder
---open        open the report in the browser when done
-```
+Core, Royalty, Ideology, Biotech, Odyssey, and Anomaly are grouped as Vanilla. Mods that are not installed are reported as `unattributed: mod folder not found`, and byte totals and counts remain exact either way.
 
-No argument at all means the newest save, and in the double-clicked exe that
-means it asks you first, with sizes and dates.
+Gzipped saves (`.rws.gz`, the format some backup and analysis tools write) open transparently. Byte attribution is measured on the XML inside, while the file size on disk is shown separately.
 
-## How attribution works
+</details>
 
-The scanner walks the save once with the standard library's streaming XML
-parser and never builds a tree, so a 400 MB save parses in well under a minute
-using under 50 MB of memory (there is a test that proves it). Every byte
-lands in exactly one section (meta, game, world, maps), every map thing and
-every world pawn is measured to the byte and attributed to its def.
+<details><summary><strong>Mod development, drift checks &amp; Python API</strong></summary>
 
-Def to mod comes from the save itself: the mod list in `meta/modIds` is the
-load order, and for every mod there that is installed, the mod's own
-`Defs/**/*.xml` files are read for the defNames they define, along with any
-defs its `Patches/*.xml` insert or replace. When two mods define the same
-defName, the last one in load order owns it, which is how the game resolves
-it too. Core, Royalty, Ideology, Biotech, Odyssey and Anomaly are grouped
-as Vanilla. Mods that are not installed are reported as "unattributed: mod
-folder not found", and the counts and byte totals stay exact either way.
+Compare two saves of the same colony before and after a mod build or game update:
 
-Gzipped saves (`.rws.gz`, the format some backup and analysis tools write)
-open transparently; byte attribution is on the XML inside, the file size on
-disk is shown separately.
-
-## The rules
-
-Every message prints the counted number it fired on.
-| rule | fires when | says |
-| --- | --- | --- |
-| world-pawns | over 800 world pawns outside your faction | how many are tracked, dead, and holding apparel; dev-mode "Clean up world pawns" |
-| floor-items | over 20000 items on maps | consolidate or sell |
-| filth | over 5000 filth | clean it or use a filth-clearing mod |
-| apparel-on-corpses | over 2000 apparel items on dead pawns | strip or destroy corpses |
-| save-bytes-by-mod | one mod over 15% of save bytes | which mod owns how many MB |
-| component-bytes | one component Class over 3% of save bytes | which mod component quietly holds the bytes |
-| autosave-size | file over 150 MB | load time and autosave hitch |
-
-Every message prints the counted number it fired on.
-
-## Limitations
-
-Windows only (the Steam and Saves folder discovery is Windows-shaped; the
-scanner itself is pure Python). Runtime-generated defs like `Corpse_Human`
-are attributed to the def they wrap (`Human`'s owner). Thing comps are
-counted where saves record them; saves rarely record any. The tool is
-strictly read-only and is not a mod manager, a save cleaner, or a mod:
-it tells you where the weight is, you decide what to do about it.
-
-## Using it while you build mods
-
-Any save from any loadout scans, and the drift between two saves of the same
-colony is often the interesting part while developing a mod: play a few days
-on the old build, save, swap to the new build, play the same stretch, then
-
-```
+```powershell
 py examples\save-drift-check.py old.rws new.rws --game "D:\...\RimWorld"
 ```
 
-It prints the byte drift per section and per mod, the biggest growing and
-shrinking defs, and exits 2 when the save grew past a budget
-(`--max-growth-pct`, default 5), which makes it usable as a CI gate after a
-playtest. It also answers version questions: point it at a pre-migration
-1.6 backup and the migrated 1.7 save and it shows exactly what the migration
-changed (on our real test save, 1.7 shed 2.7 MB, nearly all plants and
-filth). On a real autosave rotation it reads like a story: grass dying
-back for the season (-260 KB), a fire (BurnedTree -39 KB, Filth_Ash
-+43 KB), quail arriving (+39 KB).
+It prints byte drift per section and per mod, the biggest growing and shrinking defs, and exits `2` when the save grew past `--max-growth-pct` (default `5`), making it usable as a CI gate after a playtest. For 3+ saves, `rimsavexray --series` computes OLS regression slopes and `R^2` normalized to RimWorld's 60,000-tick in-game day (bytes/day and counts/day) ranked by owning mod.
 
-rimsavexray is also a plain library: `from rimsavexray.scan import
-stream_scan` gives you the full result (sections, per-def bytes, world
-pawns) as data, and `--json` gives the same numbers without importing
-anything.
+As a plain Python library:
 
-One boundary to know: mod attribution covers things and world pawns, which
-is where save bloat lives. Data a mod keeps in game, world or map
-components is measured separately in the report's "Components by Class"
-table, with the Class namespace naming the mod (PipeSystem.*,
-Convergence.*), but it does not roll into the mod's byte total.
+```python
+from rimsavexray.scan import stream_scan
 
-## Development
-
+result = stream_scan("Autosave-1.rws")
 ```
+
+Use `--json` for the same payload without importing anything.
+
+One boundary to note: mod attribution covers things and world pawns, where save bloat lives. Data a mod keeps in game, world, or map components is measured separately in the report's "Components by Class" table, with the Class namespace naming the mod (`PipeSystem.*`, `Convergence.*`), and does not roll into the mod's byte total.
+
+</details>
+
+<details><summary><strong>Limitations</strong></summary>
+
+- Windows-focused discovery: Steam and `Saves` folder lookup are Windows-shaped, while the scanner itself is pure Python.
+- Runtime-generated defs such as `Corpse_Human` are attributed to the def they wrap (`Human`'s owner).
+- Thing comps are counted where saves record them; saves rarely record any.
+- Scanning is strictly read-only. This tool is not a mod manager or a mod; it shows where the weight is so you can decide what to do about it. Pruning (`--prune`) is conservative, copy-only, and never touches the source file.
+
+</details>
+
+<details><summary><strong>Development, fixtures &amp; license</strong></summary>
+
+```powershell
 py -m pip install -e . pytest
 py -m pytest                    # everything
 py -m pytest -m "not slow"      # skip the 400 MB scale gate
 ```
 
-The three saves under `tests/fixtures/` are the MIT-licensed demosaves from
-[dagpunk/rimhistory](https://github.com/dagpunk/rimhistory/tree/main/test_data).
-The two `waylith *.rws.gz` fixtures were made for the 1.7 upgrade on this
-project's own machine from the real 1.7 unstable install: one new colony
-saved in 1.7, one real 1.6 save loaded into 1.7 and re-saved there. The
-save-format paths the scanner relies on (meta, modIds, tickManager,
-thing[@Class]/def, worldPawns) were cross-checked against those fixtures and
-against real 1.5 and 1.6 saves.
+The three saves under `tests/fixtures/` are the MIT-licensed demosaves from [dagpunk/rimhistory](https://github.com/dagpunk/rimhistory/tree/main/test_data). The two `waylith *.rws.gz` fixtures were created from a real RimWorld 1.7 unstable install (`1.7.4976`): one new colony saved in 1.7, and one real 1.6 save loaded into 1.7 and re-saved there. Save-format paths (`meta`, `modIds`, `tickManager`, `thing[@Class]/def`, `worldPawns`) were cross-checked against those fixtures and real 1.5 and 1.6 saves.
 
-MIT license. If a save of yours doesn't scan, that's a bug: please open an
-issue with the save's name, size and gameVersion.
+Released under the [MIT License](LICENSE). Author: Christo Bosch (`Booyaka101`). If a save of yours doesn't scan, that's a bug: please open an [issue](https://github.com/Booyaka101/rimsave-xray/issues) with the save's name, size, and `gameVersion`.
+
+</details>

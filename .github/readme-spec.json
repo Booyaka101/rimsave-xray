@@ -1,0 +1,52 @@
+{
+  "title": "rimsave-xray",
+  "repo_slug": "rimsave-xray",
+  "category": "RIMWORLD / PROFILER",
+  "meta_right": "v1.5.0 · PYTHON 3.11+ · MIT",
+  "tagline": "Read-only RimWorld save profiler: byte attribution per section, per mod, and per component, with a ranked fix list.",
+  "schematic": "radar",
+  "status": "ok",
+  "metrics": [
+    ["SCALE GATE", "400 MB / < 60 s"],
+    ["SAVE SUPPORT", "RW 1.3 to 1.7"],
+    ["RULE CHECKS", "7 diagnostic rules"],
+    ["DEPENDENCIES", "0 runtime deps"]
+  ],
+  "buttons": [
+    {"label": "INSTALL EXE", "primary": true},
+    {"label": "RELEASE v1.5.0"},
+    {"label": "PYPI PACKAGE"}
+  ],
+  "pipeline": [
+    {"title": "STREAM", "lines": ["Single-pass XML scan", ".rws / .rws.gz input"]},
+    {"title": "ATTRIBUTE", "lines": ["Load-order Defs/Patches", "Vanilla + installed"], "accent": true},
+    {"title": "EVALUATE", "lines": ["7 bloat & lag rules", "Component Class check"]},
+    {"title": "REPORT", "lines": ["Terminal + HTML + JSON", "SHA-256 read-only proof"]},
+    {"title": "PRUNE / DRIFT", "lines": ["Copy-only filth/pawns", "Tick-normalized slope"]}
+  ],
+  "telemetry_chart": {
+    "subtitle": "TRIBE OF ESTIAN · 42.6 MB · 815 MODS",
+    "rows": [
+      {"label": "maps (37,032 things)", "pct": 0.441, "value": "18.8 MB (44.1%)", "tone": "accent"},
+      {"label": "world (27 world pawns)", "pct": 0.433, "value": "18.5 MB (43.3%)", "tone": "neutral"},
+      {"label": "game (incl. components)", "pct": 0.124, "value": "5.3 MB (12.4%)", "tone": "neutral"},
+      {"label": "Vanilla (Core) defs", "pct": 0.336, "value": "14.3 MB (33.6%)", "tone": "forest"}
+    ]
+  },
+  "demo": {
+    "title": "rimsave-xray · powershell",
+    "lines": [
+      {"kind": "cmd", "text": "rimsavexray \"Tribe of Estian\""},
+      {"kind": "out", "text": "save        Tribe of Estian.rws  (42.6 MB, 1.5.4297 rev1079, 815 mods)"},
+      {"kind": "out", "text": "sections    maps 18.8 MB (44.1%) | world 18.5 MB (43.3%) | game 5.3 MB (12.4%)"},
+      {"kind": "out", "text": "map things  37032 on 1 map(s): 466 floor items, 550 filth, 15 corpses"},
+      {"kind": "accent", "text": " [!] Mod Vanilla (Core) owns 14.3 MB (33.6% of the save) (vanilla content)."},
+      {"kind": "ok", "text": "read-only   SHA-256 unchanged: 9a6479a92635d9817621bd65e3ad28bbb1309ae683..."},
+      {"kind": "dim", "text": "report      rimsavexray-report.html"}
+    ]
+  },
+  "telemetry": {
+    "github_release": true,
+    "pypi": "rimsavexray"
+  }
+}
