@@ -793,6 +793,39 @@ fn create_temp_sibling(out_path: &Path) -> Result<(PathBuf, File)> {
     ))
 }
 
+enum OutWriter {
+    Plain(BufWriter<File>),
+    Gzip(GzEncoder<BufWriter<File>>),
+}
+
+impl Write for OutWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        match self {
+            Self::Plain(w) => w.write(buf),
+            Self::Gzip(e) => e.write(buf),
+        }
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        match self {
+            Self::Plain(w) => w.flush(),
+            Self::Gzip(e) => e.flush(),
+        }
+    }
+}
+
+impl OutWriter {
+    fn finish(self) -> std::io::Result<()> {
+        match self {
+            Self::Plain(mut w) => w.flush(),
+            Self::Gzip(e) => {
+                let mut w = e.finish()?;
+                w.flush()
+            }
+        }
+    }
+}
+
 fn write_excised_copy(
     source_path: &Path,
     out_path: &Path,
@@ -815,13 +848,11 @@ fn write_excised_copy(
 
     let write_res: Result<u64> = (|| {
         let (mut in_stream, _) = open_save_stream(source_path)?;
-        let mut out_writer: Box<dyn Write> = if compress_out {
-            Box::new(GzEncoder::new(
-                BufWriter::with_capacity(CHUNK, tmp_file),
-                Compression::default(),
-            ))
+        let buf_writer = BufWriter::with_capacity(CHUNK, tmp_file);
+        let mut out_writer = if compress_out {
+            OutWriter::Gzip(GzEncoder::new(buf_writer, Compression::default()))
         } else {
-            Box::new(BufWriter::with_capacity(CHUNK, tmp_file))
+            OutWriter::Plain(buf_writer)
         };
 
         let mut block = vec![0u8; CHUNK];
@@ -861,8 +892,8 @@ fn write_excised_copy(
             }
             pos = block_end;
         }
-        out_writer.flush()?;
-        drop(out_writer);
+        // Explicitly finalize gzip trailer so CRC/EOF write errors never get swallowed in Drop.
+        out_writer.finish()?;
         fs::rename(&tmp_path, out_path)?;
         Ok(written)
     })();

@@ -797,8 +797,9 @@ pub fn format_drift_lines(series: &DriftSeries, top_n: usize) -> Vec<String> {
         lines.push(format!("note: {w}"));
     }
 
-    let first = &series.saves[0];
-    let last = series.saves.last().unwrap();
+    let (Some(first), Some(last)) = (series.saves.first(), series.saves.last()) else {
+        return lines;
+    };
     if series.saves.len() > 2 {
         lines.push(format!(
             "series ({} saves, slope method: {})",

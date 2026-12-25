@@ -5,7 +5,7 @@
 Native Rust rewrite with byte-for-byte CLI, JSON, HTML, and pruned `.rws` parity with 1.5.0.
 
 - Ported all scanning, mod attribution, rules, reporting, drift slope, and conservative streaming pruning logic to native Rust (`Cargo.toml`, `src/*.rs`).
-- Standalone Windows executable drops from 9.17 MB (PyInstaller) to 2.00 MB with no Python runtime needed; Linux release binary is now built in CI alongside Windows.
+- Standalone Windows executable drops from 9.20 MB (v1.5.0 PyInstaller) to 2.00 MB with no Python runtime needed; Linux release binary is now built in CI alongside Windows.
 - Measured on the same Windows machine: 400 MB synthetic save (5,268,000 things) dropped from 53.20 s / 58.8 MB peak RSS to 9.86 s / 9.0 MB peak RSS (5.4x faster, 6.5x less RAM). Real `demosave 1.rws.gz` scan dropped from 0.88 s to 0.25 s; `--prune --dry-run` dropped from 2.11 s to 0.47 s.
 - Verified 26/26 byte-for-byte parity checks against Python 1.5.0 across all 5 real fixtures, 2-save delta and 3-save OLS `--series`, `--prune --dry-run`, actual `--prune` (identical pruned `.rws` SHA-256 `905cf728c36c3ade083f8d110aa2ce35e653f4fc05311c63ef4789778b357501`), and error exit codes.
 - `examples/save-drift-check.py` now delegates to the `rimsavexray --series` binary instead of shipping a duplicate Python parser.
