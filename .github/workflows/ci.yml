@@ -7,80 +7,58 @@ on:
   workflow_dispatch:
 
 jobs:
-  test:
-    runs-on: windows-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ["3.11", "3.12", "3.13"]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python-version }}
-      - run: python -m pip install -e . pytest
-      - run: python -m pytest -m "not slow"
-
-  test-linux:
+  check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          python-version: "3.12"
-      - run: python -m pip install -e . pytest
-      - run: python -m pytest -m "not slow"
+          components: rustfmt, clippy
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --locked
 
   scale:
     # the 400 MB synthetic-save gate: under 60 s, under 500 MB RSS
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: python -m pip install -e . pytest
-      - run: python -m pytest tests/test_perf.py
-
-  package:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: python -m pip install build
-      - run: python -m build
-      - name: Install the wheel into a clean venv and scan a fixture
-        shell: bash
-        run: |
-          python -m venv clean
-          clean/Scripts/python -m pip install dist/*.whl
-          clean/Scripts/rimsavexray --version
-          clean/Scripts/rimsavexray "tests/fixtures/demosave 1.rws.gz" --out check.html
-          grep -F "Top 25 defs by bytes" check.html
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --release --locked --test perf -- --ignored --nocapture
 
   exe:
-    runs-on: windows-latest
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            bin: target/release/rimsavexray.exe
+            artifact: exe
+          - os: ubuntu-latest
+            bin: target/release/rimsavexray
+            artifact: linux-bin
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Build rimsavexray.exe from a clean venv
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release --locked
+      - name: Smoke test binary on a fixture
         shell: bash
         run: |
-          python -m venv exe-venv
-          exe-venv/Scripts/python -m pip install . "pyinstaller>=6.10,<7"
-          exe-venv/Scripts/python -m PyInstaller --onefile --console --name rimsavexray \
-            --workpath build/pyi --specpath build --distpath dist/exe src/rimsavexray/__main__.py
-      - name: Run the exe on a fixture
-        shell: bash
-        run: |
-          dist/exe/rimsavexray.exe --version
-          dist/exe/rimsavexray.exe "tests/fixtures/demosave 1.rws.gz" --out check.html
+          ./${{ matrix.bin }} --version
+          ./${{ matrix.bin }} "tests/fixtures/demosave 1.rws.gz" --out check.html
           grep -F "Top 25 defs by bytes" check.html
       - uses: actions/upload-artifact@v4
         with:
-          name: exe
-          path: dist/exe/rimsavexray.exe
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.bin }}
