@@ -1,4 +1,5 @@
 # build / packaging
+/target/
 build/
 dist/
 *.egg-info/
@@ -17,4 +18,4 @@ report.html
 check.html
 
 # fixtures stay: the three MIT-licensed demosaves from dagpunk/rimhistory
-# (large generated scale-test files land in temp dirs, not here)
+# and the two RimWorld 1.7 Waylith fixtures
