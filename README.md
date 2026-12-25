@@ -52,19 +52,19 @@ It never writes to the save or the game folder during scans, and it prints the s
 
 Requires Windows and RimWorld 1.5+ (1.6 and the 1.7 unstable beta included). The scanner itself works on any RimWorld save back to 1.3; the 1.7 test fixtures are from build `1.7.4976`, and anything not yet mapped in a future 1.7 build is reported explicitly rather than guessed at.
 
-**Option 1: Standalone exe (no Python needed)**
+**Option 1: Standalone binary (recommended, no runtime needed)**
 
-Download `rimsavexray.exe` from the [latest release](https://github.com/Booyaka101/rimsave-xray/releases/latest) and double-click it. It lists your saves with sizes and dates, asks which one to scan, prints the summary, and waits for Enter before closing. The exe is unsigned, so Windows SmartScreen may prompt the first time ("More info", then "Run anyway").
+Download `rimsavexray.exe` (Windows) or `rimsavexray` (Linux) from the [latest release](https://github.com/Booyaka101/rimsave-xray/releases/latest). On Windows, double-click it: it lists your saves with sizes and dates, asks which one to scan, prints the summary, and waits for Enter before closing. The exe is unsigned, so Windows SmartScreen may prompt the first time ("More info", then "Run anyway").
 
-**Option 2: pip install (Python 3.11+)**
-
-Install Python 3.11 or newer from [python.org](https://www.python.org/downloads/) with "Add python.exe to PATH" checked, then run:
+**Option 2: Build from source with Cargo (Rust 1.77+)**
 
 ```powershell
-py -m pip install rimsavexray
+cargo install --git https://github.com/Booyaka101/rimsave-xray
 ```
 
-Then scan a save by in-game name, full path, folder, or `.rws.gz` archive (`py -m rimsavexray` works the same; no argument picks the newest save):
+Legacy Python `1.5.0` remains archived on PyPI (`py -m pip install rimsavexray==1.5.0`), but `2.0.0+` ships as native Rust binaries.
+
+Then scan a save by in-game name, full path, folder, or `.rws.gz` archive (no argument picks the newest save):
 
 ```powershell
 rimsavexray "Tribe of Estian"
@@ -93,7 +93,7 @@ rimsavexray --series Autosave-1.rws Autosave-2.rws Autosave-3.rws
   <img alt="Five-stage architecture: Stream, Attribute, Evaluate, Report, and Prune/Drift" src=".github/assets/pipeline-light.svg" width="100%" />
 </picture>
 
-The scanner walks the save once with Python's standard-library streaming XML parser and never builds a DOM tree, so a 400 MB save parses in well under a minute using under 50 MB of memory (gated in CI by `tests/test_perf.py`). Every byte lands in exactly one section (`meta`, `game`, `world`, `maps`).
+The scanner walks the save once with `quick-xml` streaming events and never builds a DOM tree, so a 400 MB save parses in ~10 seconds using under 10 MB of memory (gated in CI by `tests/perf.rs`). Every byte lands in exactly one section (`meta`, `game`, `world`, `maps`).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/divider-dark.svg" />
@@ -140,7 +140,7 @@ Example drift measured on real RimWorld saves (`examples/save-drift-check.py`):
   <img alt="Measured byte distribution from Tribe of Estian.rws" src=".github/assets/metrics-light.svg" width="100%" />
 </picture>
 
-Bars above reflect the real `Tribe of Estian.rws` scan (`42.6 MB`, RimWorld `1.5.4297 rev1079`, `815` mods, `18,303,663` ticks, `37,032` map things, `27` world pawns). In CI, `tests/test_perf.py` enforces a 400 MB synthetic-save gate of `< 60 s` and `< 500 MB` RSS across Python 3.11, 3.12, and 3.13.
+Bars above reflect the real `Tribe of Estian.rws` scan (`42.6 MB`, RimWorld `1.5.4297 rev1079`, `815` mods, `18,303,663` ticks, `37,032` map things, `27` world pawns). In CI, `tests/perf.rs` enforces a 400 MB synthetic-save gate of `< 60 s` and `< 500 MB` RSS (measured at `9.86 s` and `9.0 MB` peak RSS on Windows vs `53.20 s` and `58.8 MB` in Python `1.5.0`).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/divider-dark.svg" />
@@ -207,7 +207,7 @@ Gzipped saves (`.rws.gz`, the format some backup and analysis tools write) open 
 
 </details>
 
-<details><summary><strong>Mod development, drift checks &amp; Python API</strong></summary>
+<details><summary><strong>Mod development, drift checks &amp; Rust library</strong></summary>
 
 Compare two saves of the same colony before and after a mod build or game update:
 
@@ -215,17 +215,15 @@ Compare two saves of the same colony before and after a mod build or game update
 py examples\save-drift-check.py old.rws new.rws --game "D:\...\RimWorld"
 ```
 
-It prints byte drift per section and per mod, the biggest growing and shrinking defs, and exits `2` when the save grew past `--max-growth-pct` (default `5`), making it usable as a CI gate after a playtest. For 3+ saves, `rimsavexray --series` computes OLS regression slopes and `R^2` normalized to RimWorld's 60,000-tick in-game day (bytes/day and counts/day) ranked by owning mod.
+It calls `rimsavexray --series`, prints byte drift per section and per mod, the biggest growing and shrinking defs, and exits `2` when the save grew past `--max-growth-pct` (default `5`), making it usable as a CI gate after a playtest. For 3+ saves, `rimsavexray --series` computes OLS regression slopes and `R^2` normalized to RimWorld's 60,000-tick in-game day (bytes/day and counts/day) ranked by owning mod.
 
-As a plain Python library:
+As a Rust library crate:
 
-```python
-from rimsavexray.scan import stream_scan
-
-result = stream_scan("Autosave-1.rws")
+```rust
+let result = rimsavexray::scan::stream_scan(std::path::Path::new("Autosave-1.rws"))?;
 ```
 
-Use `--json` for the same payload without importing anything.
+Use `--json` for the same payload from any language.
 
 One boundary to note: mod attribution covers things and world pawns, where save bloat lives. Data a mod keeps in game, world, or map components is measured separately in the report's "Components by Class" table, with the Class namespace naming the mod (`PipeSystem.*`, `Convergence.*`), and does not roll into the mod's byte total.
 
@@ -233,7 +231,7 @@ One boundary to note: mod attribution covers things and world pawns, where save 
 
 <details><summary><strong>Limitations</strong></summary>
 
-- Windows-focused discovery: Steam and `Saves` folder lookup are Windows-shaped, while the scanner itself is pure Python.
+- Windows-focused discovery: Steam and `Saves` folder lookup are Windows-shaped, while the scanner itself is cross-platform Rust.
 - Runtime-generated defs such as `Corpse_Human` are attributed to the def they wrap (`Human`'s owner).
 - Thing comps are counted where saves record them; saves rarely record any.
 - Scanning is strictly read-only. This tool is not a mod manager or a mod; it shows where the weight is so you can decide what to do about it. Pruning (`--prune`) is conservative, copy-only, and never touches the source file.
@@ -243,9 +241,9 @@ One boundary to note: mod attribution covers things and world pawns, where save 
 <details><summary><strong>Development, fixtures &amp; license</strong></summary>
 
 ```powershell
-py -m pip install -e . pytest
-py -m pytest                    # everything
-py -m pytest -m "not slow"      # skip the 400 MB scale gate
+cargo test --locked                                         # unit + integration tests
+cargo test --release --locked --test perf -- --ignored --nocapture  # 400 MB scale gate
+cargo build --release --locked                              # builds target/release/rimsavexray.exe
 ```
 
 The three saves under `tests/fixtures/` are the MIT-licensed demosaves from [dagpunk/rimhistory](https://github.com/dagpunk/rimhistory/tree/main/test_data). The two `waylith *.rws.gz` fixtures were created from a real RimWorld 1.7 unstable install (`1.7.4976`): one new colony saved in 1.7, and one real 1.6 save loaded into 1.7 and re-saved there. Save-format paths (`meta`, `modIds`, `tickManager`, `thing[@Class]/def`, `worldPawns`) were cross-checked against those fixtures and real 1.5 and 1.6 saves.

@@ -225,6 +225,25 @@ pub struct DriftSeriesJson {
     pub warnings: Vec<String>,
 }
 
+impl EntitySlope {
+    fn to_json(&self) -> EntitySlopeJson {
+        EntitySlopeJson {
+            name: self.name.clone(),
+            bytes_first: self.bytes_first,
+            bytes_last: self.bytes_last,
+            bytes_delta: self.bytes_delta,
+            bytes_per_day: round_opt(self.bytes_per_day, 2),
+            bytes_r_squared: round_opt(self.bytes_r_squared, 4),
+            count_first: self.count_first,
+            count_last: self.count_last,
+            count_delta: self.count_delta,
+            count_per_day: round_opt(self.count_per_day, 2),
+            owner_package_id: self.owner_package_id.clone(),
+            owner_label: self.owner_label.clone(),
+        }
+    }
+}
+
 impl DriftSeries {
     pub fn to_json(&self) -> DriftSeriesJson {
         DriftSeriesJson {
@@ -249,42 +268,8 @@ impl DriftSeries {
             xml_bytes: self.xml_bytes.to_json(),
             sections: self.sections.iter().map(MetricSlope::to_json).collect(),
             counters: self.counters.iter().map(MetricSlope::to_json).collect(),
-            defs: self
-                .defs
-                .iter()
-                .map(|d| EntitySlopeJson {
-                    name: d.name.clone(),
-                    bytes_first: d.bytes_first,
-                    bytes_last: d.bytes_last,
-                    bytes_delta: d.bytes_delta,
-                    bytes_per_day: round_opt(d.bytes_per_day, 2),
-                    bytes_r_squared: round_opt(d.bytes_r_squared, 4),
-                    count_first: d.count_first,
-                    count_last: d.count_last,
-                    count_delta: d.count_delta,
-                    count_per_day: round_opt(d.count_per_day, 2),
-                    owner_package_id: d.owner_package_id.clone(),
-                    owner_label: d.owner_label.clone(),
-                })
-                .collect(),
-            components: self
-                .components
-                .iter()
-                .map(|c| EntitySlopeJson {
-                    name: c.name.clone(),
-                    bytes_first: c.bytes_first,
-                    bytes_last: c.bytes_last,
-                    bytes_delta: c.bytes_delta,
-                    bytes_per_day: round_opt(c.bytes_per_day, 2),
-                    bytes_r_squared: round_opt(c.bytes_r_squared, 4),
-                    count_first: c.count_first,
-                    count_last: c.count_last,
-                    count_delta: c.count_delta,
-                    count_per_day: round_opt(c.count_per_day, 2),
-                    owner_package_id: c.owner_package_id.clone(),
-                    owner_label: c.owner_label.clone(),
-                })
-                .collect(),
+            defs: self.defs.iter().map(EntitySlope::to_json).collect(),
+            components: self.components.iter().map(EntitySlope::to_json).collect(),
             mods: self
                 .mods
                 .iter()

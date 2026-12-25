@@ -18,9 +18,6 @@ from pathlib import Path
 
 
 def _find_binary() -> str:
-    on_path = shutil.which("rimsavexray")
-    if on_path:
-        return on_path
     root = Path(__file__).resolve().parents[1]
     for candidate in (
         root / "target" / "release" / "rimsavexray.exe",
@@ -28,8 +25,11 @@ def _find_binary() -> str:
     ):
         if candidate.is_file():
             return str(candidate)
+    on_path = shutil.which("rimsavexray")
+    if on_path:
+        return on_path
     raise FileNotFoundError(
-        "could not find rimsavexray binary on PATH or in target/release; "
+        "could not find rimsavexray binary in target/release or on PATH; "
         "build it with `cargo build --release`."
     )
 
