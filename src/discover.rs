@@ -1,16 +1,48 @@
 //! Locate the RimWorld install, the player's Saves folder, and save files.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use crate::errors::{AppError, Result};
-use crate::fmt::{display_path, expand_user, home_dir, py_repr_str, resolve_clean};
+use crate::fmt::{display_path, expand_user, home_dir, py_repr_str, resolve_clean, strip_verbatim};
 
 pub const APP_ID: &str = "294100";
-// 1.6 and older ship RimWorldWin64.exe (Unity); 1.7 on Waylith ships RimWorld.exe.
-pub const EXE_NAMES: &[&str] = &["RimWorld.exe", "RimWorldWin64.exe"];
+pub const GAME_ENV: &str = "RIMWORLD_DIR";
+pub const SAVES_ENV: &str = "RIMWORLD_SAVES_DIR";
+// 1.6 and older ship RimWorldWin64.exe (Unity); 1.7 on Waylith ships RimWorld.exe;
+// native Linux builds ship RimWorldLinux or RimWorldLinux.x86_64.
+pub const EXE_NAMES: &[&str] = &[
+    "RimWorld.exe",
+    "RimWorldWin64.exe",
+    "RimWorldLinux",
+    "RimWorldLinux.x86_64",
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Platform {
+    Windows,
+    MacOs,
+    Linux,
+}
+
+impl Platform {
+    pub const fn current() -> Self {
+        #[cfg(windows)]
+        {
+            Self::Windows
+        }
+        #[cfg(target_os = "macos")]
+        {
+            Self::MacOs
+        }
+        #[cfg(all(not(windows), not(target_os = "macos")))]
+        {
+            Self::Linux
+        }
+    }
+}
 
 pub const VANILLA_PACKAGE_IDS: &[(&str, &str)] = &[
     ("ludeon.rimworld", "Core"),
@@ -28,6 +60,68 @@ pub fn vanilla_pack_name(package_id: &str) -> Option<&'static str> {
         .map(|(_, name)| *name)
 }
 
+fn is_app_bundle(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("app"))
+}
+
+fn dir_has_subdir(dir: &Path) -> bool {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return false;
+    };
+    entries.flatten().any(|e| e.path().is_dir())
+}
+
+fn data_dir_candidates(root: &Path) -> Vec<PathBuf> {
+    let mut out = vec![
+        root.join("Data"),
+        root.join("Contents").join("Resources").join("Data"),
+        root.join("Contents").join("Data"),
+    ];
+    let mac_app = root.join("RimWorldMac.app");
+    if mac_app.is_dir() {
+        out.push(mac_app.join("Data"));
+        out.push(mac_app.join("Contents").join("Resources").join("Data"));
+        out.push(mac_app.join("Contents").join("Data"));
+    }
+    out
+}
+
+/// True when `root` looks like a RimWorld install directory or macOS `.app` bundle.
+pub fn looks_like_game(root: &Path) -> bool {
+    if !root.is_dir() {
+        return false;
+    }
+    if EXE_NAMES.iter().any(|exe| root.join(exe).is_file()) {
+        return true;
+    }
+    if root.join("RimWorldMac.app").is_dir() {
+        return true;
+    }
+    [
+        root.join("Data").join("Core"),
+        root.join("Contents")
+            .join("Resources")
+            .join("Data")
+            .join("Core"),
+        root.join("Contents").join("Data").join("Core"),
+    ]
+    .iter()
+    .any(|p| p.is_dir())
+}
+
+fn resolve_game_root(root: &Path) -> PathBuf {
+    let has_direct_exe = EXE_NAMES.iter().any(|exe| root.join(exe).is_file());
+    let has_direct_data = root.join("Data").is_dir();
+    if !has_direct_exe && !has_direct_data {
+        let mac_app = root.join("RimWorldMac.app");
+        if mac_app.is_dir() {
+            return mac_app;
+        }
+    }
+    root.to_path_buf()
+}
+
 #[derive(Debug, Clone)]
 pub struct Game {
     pub root: PathBuf,
@@ -36,27 +130,60 @@ pub struct Game {
 
 impl Game {
     pub fn mods_dir(&self) -> PathBuf {
-        self.root.join("Mods")
+        let direct = self.root.join("Mods");
+        if is_app_bundle(&self.root) {
+            let sibling = self.root.parent().map(|p| p.join("Mods"));
+            if direct.is_dir() && dir_has_subdir(&direct) {
+                return direct;
+            }
+            if let Some(ref sib) = sibling {
+                if sib.is_dir() && dir_has_subdir(sib) {
+                    return sib.clone();
+                }
+            }
+            if direct.is_dir() {
+                return direct;
+            }
+            if let Some(sib) = sibling.filter(|p| p.is_dir()) {
+                return sib;
+            }
+            return direct;
+        }
+        if direct.is_dir() {
+            return direct;
+        }
+        let nested = self.root.join("RimWorldMac.app").join("Mods");
+        if nested.is_dir() {
+            return nested;
+        }
+        direct
     }
 
     pub fn data_dir(&self) -> PathBuf {
-        self.root.join("Data")
+        data_dir_candidates(&self.root)
+            .into_iter()
+            .find(|p| p.is_dir())
+            .unwrap_or_else(|| self.root.join("Data"))
     }
 
     /// `<library>/steamapps/workshop/content/294100`, when inside a Steam library.
     pub fn workshop_dir(&self) -> Option<PathBuf> {
-        let parent = self.root.parent()?;
-        let grandparent = parent.parent()?;
-        let parent_name = parent.file_name()?.to_string_lossy().to_ascii_lowercase();
-        let gp_name = grandparent
-            .file_name()?
-            .to_string_lossy()
-            .to_ascii_lowercase();
-        if parent_name == "common" && gp_name == "steamapps" {
-            Some(grandparent.join("workshop").join("content").join(APP_ID))
-        } else {
-            None
+        let mut cur = self.root.as_path();
+        let max_hops = if is_app_bundle(cur) { 2 } else { 1 };
+        for _ in 0..max_hops {
+            let parent = cur.parent()?;
+            let grandparent = parent.parent()?;
+            let parent_name = parent.file_name()?.to_string_lossy().to_ascii_lowercase();
+            let gp_name = grandparent
+                .file_name()?
+                .to_string_lossy()
+                .to_ascii_lowercase();
+            if parent_name == "common" && gp_name == "steamapps" {
+                return Some(grandparent.join("workshop").join("content").join(APP_ID));
+            }
+            cur = parent;
         }
+        None
     }
 }
 
@@ -147,44 +274,143 @@ pub fn parse_vdf(text: &str) -> HashMap<String, VdfValue> {
     stack.pop().map(|(_, m)| m).unwrap_or_default()
 }
 
-pub fn steam_root() -> Option<PathBuf> {
+fn trim_trailing_sep(s: &str, sep: char) -> &str {
+    let mut cur = s;
+    while cur.len() > 1 && cur.ends_with(sep) {
+        if sep == '\\' && cur.len() == 3 && cur.as_bytes()[1] == b':' {
+            break;
+        }
+        cur = &cur[..cur.len() - 1];
+    }
+    cur
+}
+
+/// Normalize forward slashes to backslashes for Windows registry and VDF paths.
+pub fn normalize_windows_slashes(raw: &str) -> PathBuf {
+    let replaced = raw.replace('/', "\\");
+    PathBuf::from(trim_trailing_sep(&replaced, '\\'))
+}
+
+fn normalize_path(path: PathBuf) -> PathBuf {
     #[cfg(windows)]
     {
-        use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
-        use winreg::RegKey;
-        for (hive, sub) in [
-            (HKEY_CURRENT_USER, r"Software\Valve\Steam"),
-            (HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Valve\Steam"),
-        ] {
-            let root = RegKey::predef(hive);
-            if let Ok(key) = root.open_subkey(sub) {
-                for name in ["SteamPath", "InstallPath"] {
-                    if let Ok(val) = key.get_value::<String, _>(name) {
-                        let p = PathBuf::from(&val);
-                        if !val.is_empty() && p.is_dir() {
-                            return Some(p);
-                        }
-                    }
+        normalize_windows_slashes(&path.to_string_lossy())
+    }
+    #[cfg(not(windows))]
+    {
+        let s = path.to_string_lossy();
+        PathBuf::from(trim_trailing_sep(&s, '/'))
+    }
+}
+
+fn path_dedup_key(path: &Path, case_insensitive: bool) -> String {
+    let s = path.to_string_lossy();
+    let trimmed = if case_insensitive {
+        trim_trailing_sep(&s, '\\')
+    } else {
+        trim_trailing_sep(&s, '/')
+    };
+    if case_insensitive {
+        trimmed.to_ascii_lowercase()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+#[cfg(windows)]
+fn steam_roots_from_registry() -> Vec<PathBuf> {
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+    use winreg::RegKey;
+
+    let mut out = Vec::new();
+    for (hive, sub) in [
+        (HKEY_CURRENT_USER, r"Software\Valve\Steam"),
+        (HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Valve\Steam"),
+    ] {
+        let root = RegKey::predef(hive);
+        let Ok(key) = root.open_subkey(sub) else {
+            continue;
+        };
+        for name in ["SteamPath", "InstallPath"] {
+            if let Ok(val) = key.get_value::<String, _>(name) {
+                let trimmed = val.trim();
+                if !trimmed.is_empty() {
+                    // Registry SteamPath uses forward slashes; normalize before dedup.
+                    out.push(normalize_windows_slashes(trimmed));
                 }
             }
         }
     }
-    let pf86 = std::env::var_os("ProgramFiles(x86)")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(r"C:\Program Files (x86)"));
-    let default = pf86.join("Steam");
-    default.is_dir().then_some(default)
+    out
 }
 
-fn libraries(vdf_text: &str) -> Vec<PathBuf> {
+pub fn steam_roots_for(platform: Platform, home: &Path) -> Vec<PathBuf> {
+    match platform {
+        Platform::Windows => {
+            let mut roots = Vec::new();
+            #[cfg(windows)]
+            roots.extend(steam_roots_from_registry());
+            let pf86 = std::env::var_os("ProgramFiles(x86)")
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from(r"C:\Program Files (x86)"));
+            let pf = std::env::var_os("ProgramFiles")
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from(r"C:\Program Files"));
+            roots.push(pf86.join("Steam"));
+            roots.push(pf.join("Steam"));
+            roots
+        }
+        Platform::MacOs => {
+            vec![home
+                .join("Library")
+                .join("Application Support")
+                .join("Steam")]
+        }
+        Platform::Linux => {
+            vec![
+                home.join(".steam").join("steam"),
+                home.join(".steam").join("root"),
+                home.join(".local").join("share").join("Steam"),
+                home.join(".var")
+                    .join("app")
+                    .join("com.valvesoftware.Steam")
+                    .join(".local")
+                    .join("share")
+                    .join("Steam"),
+            ]
+        }
+    }
+}
+
+pub fn steam_roots_with(home: &Path) -> Vec<PathBuf> {
+    steam_roots_for(Platform::current(), home)
+}
+
+pub fn steam_roots() -> Vec<PathBuf> {
+    let home = home_dir().unwrap_or_else(|| PathBuf::from("."));
+    steam_roots_with(&home)
+}
+
+pub fn steam_root() -> Option<PathBuf> {
+    steam_roots().into_iter().find(|p| p.is_dir())
+}
+
+fn vdf_libraries_split(vdf_text: &str) -> (Vec<PathBuf>, Vec<PathBuf>) {
     let parsed = parse_vdf(vdf_text);
     let Some(folders) = parsed.get("libraryfolders").and_then(VdfValue::as_map) else {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     };
+    let mut keys: Vec<&String> = folders.keys().collect();
+    keys.sort_by(|a, b| match (a.parse::<u64>(), b.parse::<u64>()) {
+        (Ok(x), Ok(y)) => x.cmp(&y),
+        _ => a.cmp(b),
+    });
     let mut having = Vec::new();
     let mut rest = Vec::new();
-    for entry in folders.values() {
-        let Some(map) = entry.as_map() else {
+    for key in keys {
+        let Some(map) = folders.get(key).and_then(VdfValue::as_map) else {
             continue;
         };
         let Some(path_str) = map.get("path").and_then(VdfValue::as_str) else {
@@ -201,71 +427,297 @@ fn libraries(vdf_text: &str) -> Vec<PathBuf> {
             rest.push(path);
         }
     }
-    having.extend(rest);
-    having
+    (having, rest)
 }
 
-fn read_version(root: &Path) -> String {
-    match fs::read(root.join("Version.txt")) {
-        Ok(bytes) => {
-            let trimmed = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&bytes);
-            String::from_utf8_lossy(trimmed).trim().to_string()
+/// Discover existing Steam library roots from candidate Steam install folders,
+/// prioritizing libraries whose `apps` map contains RimWorld (`294100`).
+pub fn steam_libraries_from(roots: &[PathBuf]) -> Vec<PathBuf> {
+    let mut having = Vec::new();
+    let mut rest = Vec::new();
+
+    for root in roots {
+        for manifest in [
+            root.join("steamapps").join("libraryfolders.vdf"),
+            root.join("config").join("libraryfolders.vdf"),
+        ] {
+            if !manifest.is_file() {
+                continue;
+            }
+            let Ok(bytes) = fs::read(&manifest) else {
+                continue;
+            };
+            let (h, r) = vdf_libraries_split(&String::from_utf8_lossy(&bytes));
+            having.extend(h);
+            rest.extend(r);
         }
-        Err(_) => "unknown".to_string(),
+        rest.push(root.clone());
+    }
+
+    let mut libraries = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    for raw in having.into_iter().chain(rest) {
+        let path = normalize_path(raw);
+        if !path.is_dir() {
+            continue;
+        }
+        let canon = fs::canonicalize(&path)
+            .map(|p| strip_verbatim(&p))
+            .unwrap_or_else(|_| path.clone());
+        let key = path_dedup_key(&canon, cfg!(windows));
+        if seen.insert(key) {
+            libraries.push(path);
+        }
+    }
+    libraries
+}
+
+pub fn steam_libraries() -> Vec<PathBuf> {
+    steam_libraries_from(&steam_roots())
+}
+
+fn version_candidates(root: &Path) -> Vec<PathBuf> {
+    let mut out = vec![
+        root.join("Version.txt"),
+        root.join("Contents").join("Resources").join("Version.txt"),
+        root.join("Contents").join("Version.txt"),
+    ];
+    if is_app_bundle(root) {
+        if let Some(parent) = root.parent() {
+            out.push(parent.join("Version.txt"));
+        }
+    } else {
+        let mac_app = root.join("RimWorldMac.app");
+        if mac_app.is_dir() {
+            out.push(mac_app.join("Version.txt"));
+            out.push(
+                mac_app
+                    .join("Contents")
+                    .join("Resources")
+                    .join("Version.txt"),
+            );
+            out.push(mac_app.join("Contents").join("Version.txt"));
+        }
+    }
+    out
+}
+
+pub fn read_version(root: &Path) -> String {
+    for path in version_candidates(root) {
+        if let Ok(bytes) = fs::read(&path) {
+            let trimmed = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&bytes);
+            let s = String::from_utf8_lossy(trimmed).trim().to_string();
+            if !s.is_empty() {
+                return s;
+            }
+        }
+    }
+    "unknown".to_string()
+}
+
+fn validate_explicit_game(raw: &Path, label: &str) -> Result<Game> {
+    let expanded = expand_user(&raw.to_string_lossy());
+    let root = resolve_clean(&expanded);
+    if !root.is_dir() {
+        return Err(AppError::user(format!(
+            "{label} {}: no such folder.",
+            display_path(&root)
+        )));
+    }
+    if !looks_like_game(&root) {
+        return Err(AppError::user(format!(
+            "{} does not look like a RimWorld install (no RimWorld executable or Data/Core folder). Pass the RimWorld install folder with --game.",
+            display_path(&root)
+        )));
+    }
+    let resolved = resolve_game_root(&root);
+    let version = read_version(&resolved);
+    Ok(Game {
+        root: resolved,
+        version,
+    })
+}
+
+pub fn find_game_in_libraries(libraries: &[PathBuf]) -> Option<Game> {
+    for lib in libraries {
+        let common = lib.join("steamapps").join("common");
+        for candidate in [
+            common.join("RimWorld"),
+            common.join("RimWorld").join("RimWorldMac.app"),
+        ] {
+            if looks_like_game(&candidate) {
+                let resolved = resolve_game_root(&candidate);
+                let version = read_version(&resolved);
+                return Some(Game {
+                    root: resolved,
+                    version,
+                });
+            }
+        }
+    }
+    None
+}
+
+fn non_steam_game_candidates(platform: Platform, home: &Path) -> Vec<PathBuf> {
+    match platform {
+        Platform::Windows => Vec::new(),
+        Platform::MacOs => vec![
+            PathBuf::from("/Applications/RimWorldMac.app"),
+            PathBuf::from("/Applications/RimWorld.app"),
+            home.join("Applications").join("RimWorldMac.app"),
+            home.join("Applications").join("RimWorld.app"),
+        ],
+        Platform::Linux => vec![
+            home.join("GOG Games").join("RimWorld"),
+            home.join("games").join("rimworld"),
+            PathBuf::from("/opt/RimWorld"),
+        ],
     }
 }
 
 pub fn find_game(explicit: Option<&Path>) -> Result<Game> {
     if let Some(exp) = explicit {
-        let expanded = expand_user(&exp.to_string_lossy());
-        let root = resolve_clean(&expanded);
-        if !root.is_dir() {
-            return Err(AppError::user(format!(
-                "--game {}: no such folder.",
-                display_path(&root)
-            )));
+        return validate_explicit_game(exp, "--game");
+    }
+    if let Ok(env_dir) = std::env::var(GAME_ENV) {
+        let trimmed = env_dir.trim();
+        if !trimmed.is_empty() {
+            return validate_explicit_game(Path::new(trimmed), GAME_ENV);
         }
-        let has_exe = EXE_NAMES.iter().any(|exe| root.join(exe).is_file());
-        if !has_exe && !root.join("Data").is_dir() {
-            return Err(AppError::user(format!(
-                "{} does not look like a RimWorld install (no RimWorld.exe, no Data folder). Pass the RimWorld install folder with --game.",
-                display_path(&root)
-            )));
-        }
-        let version = read_version(&root);
-        return Ok(Game { root, version });
     }
 
-    let Some(steam) = steam_root() else {
+    let home = home_dir().unwrap_or_else(|| PathBuf::from("."));
+    let existing_roots: Vec<PathBuf> = steam_roots_with(&home)
+        .into_iter()
+        .filter(|p| p.is_dir())
+        .collect();
+    let libs = steam_libraries_from(&existing_roots);
+    if let Some(game) = find_game_in_libraries(&libs) {
+        return Ok(game);
+    }
+    for candidate in non_steam_game_candidates(Platform::current(), &home) {
+        if looks_like_game(&candidate) {
+            let resolved = resolve_game_root(&candidate);
+            let version = read_version(&resolved);
+            return Ok(Game {
+                root: resolved,
+                version,
+            });
+        }
+    }
+    if existing_roots.is_empty() {
         return Err(AppError::user(
             "could not find Steam. Pass the RimWorld install folder with --game.",
         ));
-    };
-    let vdf = steam.join("steamapps").join("libraryfolders.vdf");
-    let libs = match fs::read(&vdf) {
-        Ok(bytes) => libraries(&String::from_utf8_lossy(&bytes)),
-        Err(_) => vec![steam],
-    };
-    for lib in libs {
-        let root = lib.join("steamapps").join("common").join("RimWorld");
-        if EXE_NAMES.iter().any(|exe| root.join(exe).is_file()) {
-            let version = read_version(&root);
-            return Ok(Game { root, version });
-        }
     }
     Err(AppError::user(format!(
-        "RimWorld (Steam app {APP_ID}) is not in any Steam library listed in {}. Pass the install folder with --game.",
-        display_path(&vdf)
+        "RimWorld (Steam app {APP_ID}) is not in any Steam library. Pass the install folder with --game."
     )))
 }
 
+fn is_save_file(path: &Path) -> bool {
+    if !path.is_file() {
+        return false;
+    }
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    name.ends_with(".rws") || name.ends_with(".rws.gz")
+}
+
+fn dir_has_saves(dir: &Path) -> bool {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return false;
+    };
+    entries.flatten().any(|e| is_save_file(&e.path()))
+}
+
+pub fn saves_candidates_for(
+    platform: Platform,
+    home: &Path,
+    steam_libs: &[PathBuf],
+) -> Vec<PathBuf> {
+    match platform {
+        Platform::Windows => vec![home
+            .join("AppData")
+            .join("LocalLow")
+            .join("Ludeon Studios")
+            .join("RimWorld by Ludeon Studios")
+            .join("Saves")],
+        Platform::MacOs => {
+            let support = home.join("Library").join("Application Support");
+            vec![
+                support.join("RimWorld").join("Saves"),
+                support
+                    .join("Ludeon Studios")
+                    .join("RimWorld by Ludeon Studios")
+                    .join("Saves"),
+                support
+                    .join("unity.Ludeon Studios.RimWorld by Ludeon Studios")
+                    .join("Saves"),
+            ]
+        }
+        Platform::Linux => {
+            let mut candidates = vec![
+                home.join(".config")
+                    .join("unity3d")
+                    .join("Ludeon Studios")
+                    .join("RimWorld by Ludeon Studios")
+                    .join("Saves"),
+                home.join(".config").join("RimWorld").join("Saves"),
+            ];
+            for lib in steam_libs {
+                let ludeon = lib
+                    .join("steamapps")
+                    .join("compatdata")
+                    .join(APP_ID)
+                    .join("pfx")
+                    .join("drive_c")
+                    .join("users")
+                    .join("steamuser")
+                    .join("AppData")
+                    .join("LocalLow")
+                    .join("Ludeon Studios");
+                candidates.push(ludeon.join("RimWorld by Ludeon Studios").join("Saves"));
+                candidates.push(ludeon.join("RimWorld").join("Saves"));
+            }
+            candidates
+        }
+    }
+}
+
+pub fn saves_candidates_with(home: &Path, steam_libs: &[PathBuf]) -> Vec<PathBuf> {
+    saves_candidates_for(Platform::current(), home, steam_libs)
+}
+
+/// Prefer the first existing candidate containing `.rws`/`.rws.gz` files,
+/// else the first existing directory, else the primary OS default.
+pub fn select_saves_dir(candidates: &[PathBuf]) -> PathBuf {
+    if let Some(populated) = candidates.iter().find(|p| dir_has_saves(p)) {
+        return populated.clone();
+    }
+    if let Some(existing) = candidates.iter().find(|p| p.is_dir()) {
+        return existing.clone();
+    }
+    candidates
+        .first()
+        .cloned()
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
 pub fn saves_dir() -> PathBuf {
-    let base = home_dir().unwrap_or_else(|| PathBuf::from("."));
-    base.join("AppData")
-        .join("LocalLow")
-        .join("Ludeon Studios")
-        .join("RimWorld by Ludeon Studios")
-        .join("Saves")
+    if let Ok(override_dir) = std::env::var(SAVES_ENV) {
+        let trimmed = override_dir.trim();
+        if !trimmed.is_empty() {
+            return expand_user(trimmed);
+        }
+    }
+    let home = home_dir().unwrap_or_else(|| PathBuf::from("."));
+    let steam_libs = if Platform::current() == Platform::Linux {
+        steam_libraries_from(&steam_roots_with(&home))
+    } else {
+        Vec::new()
+    };
+    let candidates = saves_candidates_with(&home, &steam_libs);
+    select_saves_dir(&candidates)
 }
 
 /// Every `.rws` / `.rws.gz` in `folder` (or the default Saves folder), newest first.
@@ -287,13 +739,7 @@ pub fn list_saves(folder: Option<&Path>) -> Vec<PathBuf> {
     let mut found: Vec<(SystemTime, String, PathBuf)> = read_dir
         .filter_map(|e| e.ok())
         .map(|e| e.path())
-        .filter(|p| {
-            if !p.is_file() {
-                return false;
-            }
-            let name = p.file_name().unwrap_or_default().to_string_lossy();
-            name.ends_with(".rws") || name.ends_with(".rws.gz")
-        })
+        .filter(|p| is_save_file(p))
         .map(|p| {
             let mtime = p
                 .metadata()

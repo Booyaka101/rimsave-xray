@@ -32,7 +32,7 @@ pub struct Args {
     /// with no argument the newest save is used (or you are asked, in the double-clicked exe).
     pub save: Option<String>,
 
-    /// The RimWorld install folder, if Steam cannot be found.
+    /// The RimWorld install folder, if Steam cannot be found (or set RIMWORLD_DIR).
     #[arg(long, value_name = "PATH")]
     pub game: Option<String>,
 
