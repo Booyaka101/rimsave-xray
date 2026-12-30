@@ -5,7 +5,7 @@
 </picture>
 
 <p align="center">
-  <a href="#quick-start"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/btn-1-dark.svg" /><source media="(prefers-color-scheme: light)" srcset=".github/assets/btn-1-light.svg" /><img alt="Install Exe" src=".github/assets/btn-1-light.svg" height="34" /></picture></a>&nbsp;&nbsp;<a href="https://github.com/Booyaka101/rimsave-xray/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/btn-2-dark.svg" /><source media="(prefers-color-scheme: light)" srcset=".github/assets/btn-2-light.svg" /><img alt="Release v2.0.0" src=".github/assets/btn-2-light.svg" height="34" /></picture></a>&nbsp;&nbsp;<a href="#quick-start"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/btn-3-dark.svg" /><source media="(prefers-color-scheme: light)" srcset=".github/assets/btn-3-light.svg" /><img alt="Cargo Install" src=".github/assets/btn-3-light.svg" height="34" /></picture></a>
+  <a href="#quick-start"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/btn-1-dark.svg" /><source media="(prefers-color-scheme: light)" srcset=".github/assets/btn-1-light.svg" /><img alt="Install Exe" src=".github/assets/btn-1-light.svg" height="34" /></picture></a>&nbsp;&nbsp;<a href="https://github.com/Booyaka101/rimsave-xray/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/btn-2-dark.svg" /><source media="(prefers-color-scheme: light)" srcset=".github/assets/btn-2-light.svg" /><img alt="Release v2.1.0" src=".github/assets/btn-2-light.svg" height="34" /></picture></a>&nbsp;&nbsp;<a href="#quick-start"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/btn-3-dark.svg" /><source media="(prefers-color-scheme: light)" srcset=".github/assets/btn-3-light.svg" /><img alt="Cargo Install" src=".github/assets/btn-3-light.svg" height="34" /></picture></a>
 </p>
 
 <p align="center">
@@ -50,11 +50,11 @@ It never writes to the save or the game folder during scans, and it prints the s
 
 ## Quick Start
 
-Requires Windows and RimWorld 1.5+ (1.6 and the 1.7 unstable beta included). The scanner itself works on any RimWorld save back to 1.3; the 1.7 test fixtures are from build `1.7.4976`, and anything not yet mapped in a future 1.7 build is reported explicitly rather than guessed at.
+Works on Windows, Linux, Steam Deck (Proton), and macOS with RimWorld 1.5+ (1.6 and the 1.7 unstable beta included). Steam libraries (including Flatpak Steam, SD cards, and Proton `compatdata/294100` saves) and macOS `RimWorldMac.app` bundles are discovered automatically, or you can override paths with `RIMWORLD_DIR` and `RIMWORLD_SAVES_DIR`. The scanner itself works on any RimWorld save back to 1.3; the 1.7 test fixtures are from build `1.7.4976`, and anything not yet mapped in a future 1.7 build is reported explicitly rather than guessed at.
 
 **Option 1: Standalone binary (recommended, no runtime needed)**
 
-Download `rimsavexray.exe` (Windows) or `rimsavexray` (Linux) from the [latest release](https://github.com/Booyaka101/rimsave-xray/releases/latest). On Windows, double-click it: it lists your saves with sizes and dates, asks which one to scan, prints the summary, and waits for Enter before closing. The exe is unsigned, so Windows SmartScreen may prompt the first time ("More info", then "Run anyway").
+Download `rimsavexray.exe` (Windows), `rimsavexray-linux-x86_64` (Linux / Steam Deck), or `rimsavexray-macos-aarch64` (macOS Apple Silicon) from the [latest release](https://github.com/Booyaka101/rimsave-xray/releases/latest). On Windows, double-click it: it lists your saves with sizes and dates, asks which one to scan, prints the summary, and waits for Enter before closing. The exe is unsigned, so Windows SmartScreen may prompt the first time ("More info", then "Run anyway").
 
 **Option 2: Build from source with Cargo (Rust 1.77+)**
 
@@ -155,8 +155,8 @@ Bars above reflect the real `Tribe of Estian.rws` scan (`42.6 MB`, RimWorld `1.5
 ```text
 --json            print the full result as JSON (same numbers as the HTML)
 --out FILE        where to write the report (default: rimsavexray-report.html; --out none skips it)
---game PATH       the RimWorld install folder, if Steam isn't findable
---list            list the saves in the game's Saves folder
+--game PATH       the RimWorld install folder, if Steam isn't findable (or set RIMWORLD_DIR)
+--list            list the saves in the game's Saves folder (override folder with RIMWORLD_SAVES_DIR)
 --open            open the report in the browser when done
 --prune           conservatively prune unreferenced Filth_* and zero-referenced dead world pawns
                   to a verified copy (never modifies source in place)
@@ -231,7 +231,6 @@ One boundary to note: mod attribution covers things and world pawns, where save 
 
 <details><summary><strong>Limitations</strong></summary>
 
-- Windows-focused discovery: Steam and `Saves` folder lookup are Windows-shaped, while the scanner itself is cross-platform Rust.
 - Runtime-generated defs such as `Corpse_Human` are attributed to the def they wrap (`Human`'s owner).
 - Thing comps are counted where saves record them; saves rarely record any.
 - Scanning is strictly read-only. This tool is not a mod manager or a mod; it shows where the weight is so you can decide what to do about it. Pruning (`--prune`) is conservative, copy-only, and never touches the source file.

@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        os: [windows-latest, ubuntu-latest, macos-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -48,6 +48,9 @@ jobs:
           - os: ubuntu-latest
             bin: target/release/rimsavexray
             artifact: linux-bin
+          - os: macos-latest
+            bin: target/release/rimsavexray
+            artifact: rimsavexray-macos-aarch64
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
