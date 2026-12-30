@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.1.0 - 2026-12-30
+
+Linux, Steam Deck (Proton), and macOS Steam, game-install, and Saves auto-discovery plus macOS arm64 CI packaging.
+
+- Added `RIMWORLD_DIR` and `RIMWORLD_SAVES_DIR` environment overrides (`--game` still takes precedence over `RIMWORLD_DIR`).
+- Replaced Windows-only Steam lookup with multi-root discovery across Windows Registry (normalizing forward slashes before case-insensitive deduplication), `%ProgramFiles(x86)%`, `%ProgramFiles%`, macOS `~/Library/Application Support/Steam`, and Linux/Steam Deck (`~/.steam/steam`, `~/.steam/root`, `~/.local/share/Steam`, and Flatpak Steam). Reads both `steamapps/libraryfolders.vdf` and `config/libraryfolders.vdf` and prioritizes libraries listing app `294100` (including SD card libraries).
+- Added `looks_like_game()` and macOS `.app` bundle resolution so `Game::data_dir()`, `Game::mods_dir()`, `Game::workshop_dir()`, and `read_version()` handle `RimWorldLinux`, `RimWorldLinux.x86_64`, `RimWorldMac.app` (`Contents/Resources/Data`, `Contents/Data`, sibling `Mods`), and nested `common/RimWorld/RimWorldMac.app` Workshop directories.
+- Made `saves_dir()` OS-aware across Windows (byte-identical default), macOS (`~/Library/Application Support/{RimWorld,Ludeon Studios/RimWorld by Ludeon Studios,unity.Ludeon Studios.RimWorld by Ludeon Studios}/Saves`), and Linux/Steam Deck (native `~/.config/unity3d/...`, `~/.config/RimWorld/Saves`, and Proton `compatdata/294100` paths for every Steam library), preferring the first populated folder so an empty native directory never shadows a populated Proton folder.
+- Added `macos-latest` to the CI test and release binary (`rimsavexray-macos-aarch64`) matrices alongside Windows and Linux.
+
 ## 2.0.0 - 2026-12-25
 
 Native Rust rewrite with byte-for-byte CLI, JSON, HTML, and pruned `.rws` parity with 1.5.0.
