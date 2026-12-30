@@ -65,24 +65,26 @@ fn is_app_bundle(path: &Path) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("app"))
 }
 
-fn dir_has_subdir(dir: &Path) -> bool {
+fn dir_has_any<F: Fn(&Path) -> bool>(dir: &Path, predicate: F) -> bool {
     let Ok(entries) = fs::read_dir(dir) else {
         return false;
     };
-    entries.flatten().any(|e| e.path().is_dir())
+    entries.flatten().any(|e| predicate(&e.path()))
 }
 
-fn data_dir_candidates(root: &Path) -> Vec<PathBuf> {
+fn bundle_bases(root: &Path) -> Vec<PathBuf> {
     let mut out = vec![
-        root.join("Data"),
-        root.join("Contents").join("Resources").join("Data"),
-        root.join("Contents").join("Data"),
+        root.to_path_buf(),
+        root.join("Contents").join("Resources"),
+        root.join("Contents"),
     ];
-    let mac_app = root.join("RimWorldMac.app");
-    if mac_app.is_dir() {
-        out.push(mac_app.join("Data"));
-        out.push(mac_app.join("Contents").join("Resources").join("Data"));
-        out.push(mac_app.join("Contents").join("Data"));
+    if !is_app_bundle(root) {
+        let mac_app = root.join("RimWorldMac.app");
+        if mac_app.is_dir() {
+            out.push(mac_app.clone());
+            out.push(mac_app.join("Contents").join("Resources"));
+            out.push(mac_app.join("Contents"));
+        }
     }
     out
 }
@@ -133,11 +135,11 @@ impl Game {
         let direct = self.root.join("Mods");
         if is_app_bundle(&self.root) {
             let sibling = self.root.parent().map(|p| p.join("Mods"));
-            if direct.is_dir() && dir_has_subdir(&direct) {
+            if direct.is_dir() && dir_has_any(&direct, |p| p.is_dir()) {
                 return direct;
             }
             if let Some(ref sib) = sibling {
-                if sib.is_dir() && dir_has_subdir(sib) {
+                if sib.is_dir() && dir_has_any(sib, |p| p.is_dir()) {
                     return sib.clone();
                 }
             }
@@ -160,8 +162,9 @@ impl Game {
     }
 
     pub fn data_dir(&self) -> PathBuf {
-        data_dir_candidates(&self.root)
+        bundle_bases(&self.root)
             .into_iter()
+            .map(|base| base.join("Data"))
             .find(|p| p.is_dir())
             .unwrap_or_else(|| self.root.join("Data"))
     }
@@ -430,16 +433,28 @@ fn vdf_libraries_split(vdf_text: &str) -> (Vec<PathBuf>, Vec<PathBuf>) {
     (having, rest)
 }
 
+fn canonical_dedup_key(path: &Path) -> String {
+    let canon = fs::canonicalize(path)
+        .map(|p| strip_verbatim(&p))
+        .unwrap_or_else(|_| path.to_path_buf());
+    path_dedup_key(&canon, cfg!(windows))
+}
+
 /// Discover existing Steam library roots from candidate Steam install folders,
 /// prioritizing libraries whose `apps` map contains RimWorld (`294100`).
 pub fn steam_libraries_from(roots: &[PathBuf]) -> Vec<PathBuf> {
     let mut having = Vec::new();
     let mut rest = Vec::new();
+    let mut seen_roots: HashSet<String> = HashSet::new();
 
     for root in roots {
+        let norm_root = normalize_path(root.clone());
+        if !norm_root.is_dir() || !seen_roots.insert(canonical_dedup_key(&norm_root)) {
+            continue;
+        }
         for manifest in [
-            root.join("steamapps").join("libraryfolders.vdf"),
-            root.join("config").join("libraryfolders.vdf"),
+            norm_root.join("steamapps").join("libraryfolders.vdf"),
+            norm_root.join("config").join("libraryfolders.vdf"),
         ] {
             if !manifest.is_file() {
                 continue;
@@ -451,7 +466,7 @@ pub fn steam_libraries_from(roots: &[PathBuf]) -> Vec<PathBuf> {
             having.extend(h);
             rest.extend(r);
         }
-        rest.push(root.clone());
+        rest.push(norm_root);
     }
 
     let mut libraries = Vec::new();
@@ -461,11 +476,7 @@ pub fn steam_libraries_from(roots: &[PathBuf]) -> Vec<PathBuf> {
         if !path.is_dir() {
             continue;
         }
-        let canon = fs::canonicalize(&path)
-            .map(|p| strip_verbatim(&p))
-            .unwrap_or_else(|_| path.clone());
-        let key = path_dedup_key(&canon, cfg!(windows));
-        if seen.insert(key) {
+        if seen.insert(canonical_dedup_key(&path)) {
             libraries.push(path);
         }
     }
@@ -476,34 +487,17 @@ pub fn steam_libraries() -> Vec<PathBuf> {
     steam_libraries_from(&steam_roots())
 }
 
-fn version_candidates(root: &Path) -> Vec<PathBuf> {
-    let mut out = vec![
-        root.join("Version.txt"),
-        root.join("Contents").join("Resources").join("Version.txt"),
-        root.join("Contents").join("Version.txt"),
-    ];
+pub fn read_version(root: &Path) -> String {
+    let mut candidates: Vec<PathBuf> = bundle_bases(root)
+        .into_iter()
+        .map(|base| base.join("Version.txt"))
+        .collect();
     if is_app_bundle(root) {
         if let Some(parent) = root.parent() {
-            out.push(parent.join("Version.txt"));
-        }
-    } else {
-        let mac_app = root.join("RimWorldMac.app");
-        if mac_app.is_dir() {
-            out.push(mac_app.join("Version.txt"));
-            out.push(
-                mac_app
-                    .join("Contents")
-                    .join("Resources")
-                    .join("Version.txt"),
-            );
-            out.push(mac_app.join("Contents").join("Version.txt"));
+            candidates.push(parent.join("Version.txt"));
         }
     }
-    out
-}
-
-pub fn read_version(root: &Path) -> String {
-    for path in version_candidates(root) {
+    for path in candidates {
         if let Ok(bytes) = fs::read(&path) {
             let trimmed = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&bytes);
             let s = String::from_utf8_lossy(trimmed).trim().to_string();
@@ -513,6 +507,15 @@ pub fn read_version(root: &Path) -> String {
         }
     }
     "unknown".to_string()
+}
+
+fn game_from_root(root: &Path) -> Game {
+    let resolved = resolve_game_root(root);
+    let version = read_version(&resolved);
+    Game {
+        root: resolved,
+        version,
+    }
 }
 
 fn validate_explicit_game(raw: &Path, label: &str) -> Result<Game> {
@@ -530,12 +533,7 @@ fn validate_explicit_game(raw: &Path, label: &str) -> Result<Game> {
             display_path(&root)
         )));
     }
-    let resolved = resolve_game_root(&root);
-    let version = read_version(&resolved);
-    Ok(Game {
-        root: resolved,
-        version,
-    })
+    Ok(game_from_root(&root))
 }
 
 pub fn find_game_in_libraries(libraries: &[PathBuf]) -> Option<Game> {
@@ -546,12 +544,7 @@ pub fn find_game_in_libraries(libraries: &[PathBuf]) -> Option<Game> {
             common.join("RimWorld").join("RimWorldMac.app"),
         ] {
             if looks_like_game(&candidate) {
-                let resolved = resolve_game_root(&candidate);
-                let version = read_version(&resolved);
-                return Some(Game {
-                    root: resolved,
-                    version,
-                });
+                return Some(game_from_root(&candidate));
             }
         }
     }
@@ -597,12 +590,7 @@ pub fn find_game(explicit: Option<&Path>) -> Result<Game> {
     }
     for candidate in non_steam_game_candidates(Platform::current(), &home) {
         if looks_like_game(&candidate) {
-            let resolved = resolve_game_root(&candidate);
-            let version = read_version(&resolved);
-            return Ok(Game {
-                root: resolved,
-                version,
-            });
+            return Ok(game_from_root(&candidate));
         }
     }
     if existing_roots.is_empty() {
@@ -621,13 +609,6 @@ fn is_save_file(path: &Path) -> bool {
     }
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     name.ends_with(".rws") || name.ends_with(".rws.gz")
-}
-
-fn dir_has_saves(dir: &Path) -> bool {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return false;
-    };
-    entries.flatten().any(|e| is_save_file(&e.path()))
 }
 
 pub fn saves_candidates_for(
@@ -691,7 +672,7 @@ pub fn saves_candidates_with(home: &Path, steam_libs: &[PathBuf]) -> Vec<PathBuf
 /// Prefer the first existing candidate containing `.rws`/`.rws.gz` files,
 /// else the first existing directory, else the primary OS default.
 pub fn select_saves_dir(candidates: &[PathBuf]) -> PathBuf {
-    if let Some(populated) = candidates.iter().find(|p| dir_has_saves(p)) {
+    if let Some(populated) = candidates.iter().find(|p| dir_has_any(p, is_save_file)) {
         return populated.clone();
     }
     if let Some(existing) = candidates.iter().find(|p| p.is_dir()) {

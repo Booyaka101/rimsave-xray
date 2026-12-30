@@ -448,10 +448,14 @@ fn windows_defaults_and_vdf_slash_normalization() {
     fs::create_dir_all(steam_a.join("steamapps")).unwrap();
     fs::create_dir_all(&steam_b).unwrap();
     let a_fwd = steam_a.to_string_lossy().replace('\\', "/");
+    #[cfg(windows)]
+    let a_dup = a_fwd.to_ascii_uppercase();
+    #[cfg(not(windows))]
+    let a_dup = a_fwd.clone();
     let a_esc = steam_a.to_string_lossy().replace('\\', "\\\\");
     let b_fwd = steam_b.to_string_lossy().replace('\\', "/");
     let vdf = format!(
-        "\"libraryfolders\"\n{{\n\"0\"\n{{\n\"path\" \"{a_fwd}/\"\n}}\n\"1\"\n{{\n\"path\" \"{a_esc}\"\n}}\n\"2\"\n{{\n\"path\" \"{b_fwd}\"\n\"apps\"\n{{\n\"294100\" \"42\"\n}}\n}}\n}}\n"
+        "\"libraryfolders\"\n{{\n\"0\"\n{{\n\"path\" \"{a_dup}/\"\n}}\n\"1\"\n{{\n\"path\" \"{a_esc}\"\n}}\n\"2\"\n{{\n\"path\" \"{b_fwd}\"\n\"apps\"\n{{\n\"294100\" \"42\"\n}}\n}}\n}}\n"
     );
     fs::write(steam_a.join("steamapps").join("libraryfolders.vdf"), vdf).unwrap();
 
