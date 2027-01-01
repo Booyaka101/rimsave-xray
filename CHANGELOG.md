@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.2.0 - 2027-01-01
+
+Resolve `LoadFolders.xml` and versioned mod subfolders during attribution, and fix permanently-zero mod `defs` counts.
+
+- Replaced root-only `Defs/` and `Patches/` scanning in `src/mods.rs` with RimWorld content-folder resolution using the save's `gameVersion` (`major.minor`, falling back to `Game::version`) and active `packageId` list.
+- Added `quick-xml` `LoadFolders.xml` parsing (case-insensitive filename and segment lookup, UTF-8/16/32 BOM decoding via `decode_about_bytes`) selecting `<vM.m>`, the highest `<vM.m>` `<=` target version, or `<default>`, and evaluating `IfModActive`, `IfModNotActive`, `IfModActiveAll`, and `IfModNotActiveAll` with `_steam` suffix normalization.
+- Normalizes Windows backslash paths inside `LoadFolders.xml`, maps `/`, `.`, `\`, and empty entries to the mod root, and ignores `..`, rooted paths, and Windows drive prefixes.
+- Falls back to `[root, Common, <major.minor>]` only when `LoadFolders.xml` is absent, malformed (including unclosed elements at EOF, logged to `attribution.warnings`), or lacks a matching version/`<default>` block. An explicit matching block whose conditional entries all evaluate false returns empty without falling back.
+- Updated `folder_by_steam_id()` to recognize `Common/`, `LoadFolders.xml`, and versioned `M.m` directories alongside `About/` and `Defs/`.
+- Fixed `ModAttribution::def_count` in `attribute()` so each distinct attributed `def_name` increments the owning mod's count, fixing the `defs` column in HTML reports, `--json` output, and `mod_bytes_rule` details.
+
 ## 2.1.0 - 2026-12-30
 
 Linux, Steam Deck (Proton), and macOS Steam, game-install, and Saves auto-discovery plus macOS arm64 CI packaging.
