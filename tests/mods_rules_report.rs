@@ -88,17 +88,23 @@ fn mod_attribution_last_writer_corpse_patches_and_steam_id() {
     let att = attribute(&result, Some(&game));
     let by_id = |id: &str| att.mods.iter().find(|m| m.package_id == id).unwrap();
     assert_eq!(by_id("mod.b").bytes, result.def_bytes["Contested"]);
+    assert_eq!(by_id("mod.b").def_count, 1);
     assert_eq!(by_id("mod.a").bytes, 0);
+    assert_eq!(by_id("mod.a").def_count, 0);
     assert_eq!(by_id("patcher.mod").bytes, result.def_bytes["GR_Tab"]);
+    assert_eq!(by_id("patcher.mod").def_count, 1);
+    assert_eq!(by_id("ludeon.rimworld").def_count, 2);
     assert_eq!(att.mods[att.by_def["Wall"]].package_id, "ludeon.rimworld");
     assert_eq!(
         att.mods[att.by_def["Corpse_Human"]].package_id,
         "ludeon.rimworld"
     );
     assert!(by_id("dubwise.pa").installed);
+    assert_eq!(by_id("dubwise.pa").def_count, 1);
     assert_eq!(att.mods[att.by_def["Gun"]].package_id, "dubwise.pa");
     assert!(!by_id("local.mod").installed);
     assert_eq!(att.unattributed_bytes, result.def_bytes["LocalOnly"]);
+    assert_eq!(att.unattributed_defs, 1);
 
     let idx = scan_installed_mods(&game);
     assert!(idx.contains_key("mod.a"));
@@ -206,4 +212,222 @@ fn report_is_self_contained_escapes_and_surfaces_unmapped() {
     assert!(html2.contains("New in 1.7 - not yet mapped"));
     let summary = summary_lines(&evil, &Attribution::default(), &[], None).join("\n");
     assert!(summary.find("zzz").unwrap() < summary.find("aaa").unwrap());
+}
+
+fn write_xml_defs(dir: &std::path::Path, file_name: &str, def_names: &[&str]) {
+    fs::create_dir_all(dir).unwrap();
+    let body: String = def_names
+        .iter()
+        .map(|d| format!("<ThingDef><defName>{d}</defName></ThingDef>"))
+        .collect();
+    fs::write(
+        dir.join(file_name),
+        format!("<?xml version=\"1.0\" encoding=\"utf-8\"?><Defs>{body}</Defs>"),
+    )
+    .unwrap();
+}
+
+#[test]
+fn loadfolders_versioned_subfolders_and_nonzero_defs_in_html_and_json() {
+    let td = TempDir::new("loadfolders_e2e");
+    let root = td.path.join("RimWorld");
+    fs::create_dir_all(root.join("Data").join("Core")).unwrap();
+    fs::write(root.join("Version.txt"), "1.6.4871 rev590\n").unwrap();
+    let game = Game {
+        root: root.clone(),
+        version: "1.6.4871 rev590".to_string(),
+    };
+
+    // Mod using LoadFolders.xml with conditional Biotech folder and Windows backslash path.
+    let vfe = game.mods_dir().join("VFE");
+    fs::create_dir_all(vfe.join("About")).unwrap();
+    fs::write(
+        vfe.join("About").join("About.xml"),
+        "<ModMetaData><packageId>vfe.mechanoids</packageId><name>VFE Mechanoids</name></ModMetaData>",
+    )
+    .unwrap();
+    fs::write(
+        vfe.join("LoadFolders.xml"),
+        "<loadFolders><v1.6><li>1.6</li><li IfModActive=\"ludeon.rimworld.biotech\">1.6\\Biotech</li><li IfModActive=\"missing.dlc\">1.6/Missing</li></v1.6></loadFolders>",
+    )
+    .unwrap();
+    write_xml_defs(
+        &vfe.join("1.6").join("Defs"),
+        "Buildings.xml",
+        &["VFE_AutoMiner"],
+    );
+    write_xml_defs(
+        &vfe.join("1.6").join("Biotech").join("Defs"),
+        "Bio.xml",
+        &["VFE_BioPod"],
+    );
+    write_xml_defs(
+        &vfe.join("1.6").join("Missing").join("Defs"),
+        "No.xml",
+        &["VFE_ShouldSkip"],
+    );
+    fs::create_dir_all(vfe.join("1.6").join("Patches")).unwrap();
+    fs::write(
+        vfe.join("1.6").join("Patches").join("P.xml"),
+        "<Patch><Operation Class=\"PatchOperationAdd\"><xpath>/Defs</xpath><value><ThingDef><defName>VFE_Patched</defName></ThingDef></value></Operation></Patch>",
+    )
+    .unwrap();
+
+    // Implicit Common/ + 1.6/ mod with no LoadFolders.xml and no root Defs/.
+    let implicit = game.mods_dir().join("Implicit");
+    fs::create_dir_all(implicit.join("About")).unwrap();
+    fs::write(
+        implicit.join("About").join("About.xml"),
+        "<ModMetaData><packageId>implicit.mod</packageId><name>Implicit Mod</name></ModMetaData>",
+    )
+    .unwrap();
+    write_xml_defs(
+        &implicit.join("Common").join("Defs"),
+        "C.xml",
+        &["Imp_Common"],
+    );
+    write_xml_defs(&implicit.join("1.6").join("Defs"), "V.xml", &["Imp_16"]);
+    write_xml_defs(&implicit.join("1.5").join("Defs"), "Old.xml", &["Imp_15"]);
+
+    // Steam-ID fallback folder with only 1.6/Defs (no About/ and no root Defs/).
+    let steam_only = game.mods_dir().join("555555555");
+    write_xml_defs(
+        &steam_only.join("1.6").join("Defs"),
+        "S.xml",
+        &["Steam_Only"],
+    );
+
+    // Mod with malformed LoadFolders.xml must warn and still attribute via default folders.
+    let broken = game.mods_dir().join("Broken");
+    fs::create_dir_all(broken.join("About")).unwrap();
+    fs::write(
+        broken.join("About").join("About.xml"),
+        "<ModMetaData><packageId>broken.lf</packageId><name>Broken LF</name></ModMetaData>",
+    )
+    .unwrap();
+    fs::write(broken.join("LoadFolders.xml"), "<loadFolders><unclosed>").unwrap();
+    write_xml_defs(
+        &broken.join("1.6").join("Defs"),
+        "B.xml",
+        &["Broken_Recovered"],
+    );
+
+    let mods = [
+        "ludeon.rimworld.biotech",
+        "vfe.mechanoids",
+        "implicit.mod",
+        "renamed.steam",
+        "broken.lf",
+    ];
+    let defs = [
+        "VFE_AutoMiner",
+        "VFE_BioPod",
+        "VFE_ShouldSkip",
+        "VFE_Patched",
+        "Imp_Common",
+        "Imp_16",
+        "Imp_15",
+        "Steam_Only",
+        "Broken_Recovered",
+    ];
+    let meta = common::meta_block("1.6.4871 rev590", &mods);
+    let things: String = defs
+        .iter()
+        .enumerate()
+        .map(|(i, d)| thing_block(d, None, false, i as u32))
+        .collect();
+    let save_path = write_file(
+        &td.path,
+        "multi.rws",
+        &build_save(&meta, "", "", "", "", &map_block(0, &things, "")),
+    );
+    let mut scan = stream_scan(&save_path).unwrap();
+    scan.mods[3].steam_id = "555555555".to_string();
+
+    let att = attribute(&scan, Some(&game));
+    let by_id = |id: &str| att.mods.iter().find(|m| m.package_id == id).unwrap();
+    assert_eq!(by_id("vfe.mechanoids").def_count, 3);
+    assert_eq!(
+        by_id("vfe.mechanoids").bytes,
+        scan.def_bytes["VFE_AutoMiner"]
+            + scan.def_bytes["VFE_BioPod"]
+            + scan.def_bytes["VFE_Patched"]
+    );
+    assert_eq!(by_id("implicit.mod").def_count, 2);
+    assert!(by_id("renamed.steam").installed);
+    assert_eq!(by_id("renamed.steam").def_count, 1);
+    assert_eq!(by_id("broken.lf").def_count, 1);
+    assert_eq!(att.unattributed_defs, 2); // VFE_ShouldSkip + Imp_15
+    assert!(att
+        .warnings
+        .iter()
+        .any(|w| w.contains("malformed LoadFolders.xml")));
+
+    let html = build_html(&scan, &att, &evaluate(&scan, &att));
+    assert!(html.contains(r#"<tr><td>vfe.mechanoids</td><td class="n">3</td><td class="n">3</td>"#));
+    assert!(html.contains(r#"<tr><td>implicit.mod</td><td class="n">2</td><td class="n">2</td>"#));
+
+    // Also verify --json emits non-zero defs via the compiled binary CLI.
+    let bin = env!("CARGO_BIN_EXE_rimsavexray");
+    let out = std::process::Command::new(bin)
+        .args([
+            save_path.to_str().unwrap(),
+            "--game",
+            root.to_str().unwrap(),
+            "--out",
+            "none",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let jmods = json["attribution"]["mods"].as_array().unwrap();
+    let vfe_json = jmods
+        .iter()
+        .find(|m| m["packageId"] == "vfe.mechanoids")
+        .unwrap();
+    assert_eq!(vfe_json["defs"], 3);
+    let imp_json = jmods
+        .iter()
+        .find(|m| m["packageId"] == "implicit.mod")
+        .unwrap();
+    assert_eq!(imp_json["defs"], 2);
+    assert_eq!(json["attribution"]["unattributedDefs"], 3); // Steam_Only has steam_id=0 in raw file
+    assert!(!json["attribution"]["warnings"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+
+    // Verify --series mod attribution picks up versioned 1.6/Defs/.
+    let save2_xml = build_save(
+        &meta,
+        "",
+        "",
+        "",
+        "",
+        &map_block(
+            0,
+            &format!(
+                "{}{}",
+                thing_block("VFE_AutoMiner", None, false, 1),
+                thing_block("VFE_AutoMiner", None, false, 2),
+            ),
+            "",
+        ),
+    )
+    .replace(
+        "<ticksGame>41164371</ticksGame>",
+        "<ticksGame>41224371</ticksGame>",
+    );
+    let save2_path = write_file(&td.path, "multi2.rws", &save2_xml);
+    let series = rimsavexray::drift::analyze_series(&[save_path, save2_path], Some(&game)).unwrap();
+    assert!(series
+        .mods
+        .iter()
+        .any(|m| m.package_id == "vfe.mechanoids" && m.bytes_first > 0));
 }
