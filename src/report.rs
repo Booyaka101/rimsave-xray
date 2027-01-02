@@ -388,6 +388,8 @@ button, input { font: inherit; color: inherit; }
 }
 .search-input::placeholder { color: var(--ink-3); }
 .search-input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.search-input::-webkit-search-cancel-button,
+.search-input::-ms-clear { display: none; }
 .search-clear {
   position: absolute;
   right: 6px;
@@ -629,7 +631,7 @@ tr.semantic-row[data-tone="accent"] td:first-child { border-left-color: var(--ac
 }
 
 html[data-embed="1"] [data-hide-embed] { display: none !important; }
-html[data-embed="1"] { scroll-padding-top: 52px; }
+html[data-embed="1"] .topbar { grid-template-columns: 1fr auto; }
 
 @media (max-width: 960px) {
   .compact-grid { grid-template-columns: 1fr; }
@@ -966,6 +968,14 @@ fn share_tone(value: u64, total: u64, high: f64, med: f64) -> &'static str {
     }
 }
 
+fn semantic_row_attr(tone: &str) -> String {
+    if tone.is_empty() {
+        String::new()
+    } else {
+        format!(r#" class="semantic-row" data-tone="{tone}""#)
+    }
+}
+
 fn section_rows(result: &ScanResult) -> String {
     let total = result.xml_bytes;
     let mut ranked: Vec<_> = result.sections.iter().collect();
@@ -980,11 +990,7 @@ fn section_rows(result: &ScanResult) -> String {
         } else {
             ""
         };
-        let row_attr = if tone.is_empty() {
-            String::new()
-        } else {
-            format!(r#" class="semantic-row" data-tone="{tone}""#)
-        };
+        let row_attr = semantic_row_attr(tone);
         out.push_str(&format!(
             r#"<tr{row_attr}><td>{}</td><td class="n">{}</td><td class="n">{}</td><td class="n">{}</td><td>{}</td></tr>"#,
             html_escape(name),
@@ -1054,11 +1060,7 @@ fn defs_rows(result: &ScanResult, attribution: &Attribution) -> String {
         if tone.is_empty() && idx == 0 && byte_count > 0 {
             tone = "accent";
         }
-        let row_attr = if tone.is_empty() {
-            String::new()
-        } else {
-            format!(r#" class="semantic-row" data-tone="{tone}""#)
-        };
+        let row_attr = semantic_row_attr(tone);
         out.push_str(&format!(
             r#"<tr{row_attr}><td class="mono">{}</td><td>{}</td><td class="n">{}</td><td class="n">{}</td><td class="n">{}</td><td class="n">{}</td><td>{}</td></tr>"#,
             html_escape(def_name),
@@ -1124,11 +1126,7 @@ fn components_rows(result: &ScanResult) -> String {
     for (cls, &byte_count) in ranked.iter().take(15) {
         let count = result.components_by_class.get(*cls).copied().unwrap_or(0);
         let tone = share_tone(byte_count, total, 0.03, 0.01);
-        let row_attr = if tone.is_empty() {
-            String::new()
-        } else {
-            format!(r#" class="semantic-row" data-tone="{tone}""#)
-        };
+        let row_attr = semantic_row_attr(tone);
         out.push_str(&format!(
             r#"<tr{row_attr}><td class="mono">{}</td><td class="n">{}</td><td class="n">{}</td><td class="n">{}</td><td>{}</td></tr>"#,
             html_escape(cls),
@@ -1183,7 +1181,7 @@ pub fn build_html(result: &ScanResult, attribution: &Attribution, findings: &[Fi
     let sha_desc = if read_only_ok {
         "unchanged, the save was only read"
     } else {
-        "CHANGED, the save was modified during the scan!"
+        "the save was modified during the scan!"
     };
     let sha_pill_cls = if read_only_ok {
         "status-ok"
