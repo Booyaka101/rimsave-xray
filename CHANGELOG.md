@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.3.0 - 2027-01-02
+
+Apply the Booyaka v3 light/dark design system to the self-contained HTML report with offline-first interactive filtering.
+
+- Redesigned `src/report.rs` HTML output with Pure Paper light (`#f8f8f9`) and Crisp Obsidian dark (`#0c0c0d`) palettes, Signal Terracotta accents (`#d94e2a` / `#f06a43`), sticky 46px topbar navigation, inline hairline metric ledger, numbered sections (`01 /` through `11 /`), proportional bar meters, and 3px left semantic row bars.
+- Added minimal inline JS with zero external requests or CDN dependencies for persistent light/dark theme toggling (`booyaka:theme` in `localStorage`), same-origin `postMessage` theme sync, `?embed=1` mode, live row search (`/` to focus, `Escape` to clear), and severity filtering for the ranked fix list.
+- Collapsed `.topbar` to a two-column grid in embed mode, kept `scroll-padding-top: 96px` for the sticky metric ledger, hid native browser search cancel buttons so they do not overlap `#filter-clear`, and extracted `semantic_row_attr()` across row builders.
+- Expanded `tests/mods_rules_report.rs` to assert a single inline `<script>`, zero external URLs, zero em dashes, core v3 tokens, and no banned slate/purple or legacy dark hexes.
+
 ## 2.2.0 - 2027-01-01
 
 Resolve `LoadFolders.xml` and versioned mod subfolders during attribution, and fix permanently-zero mod `defs` counts.
