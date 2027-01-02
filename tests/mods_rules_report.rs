@@ -190,8 +190,21 @@ fn report_is_self_contained_escapes_and_surfaces_unmapped() {
     let findings = evaluate(&scan, &att);
     let html = build_html(&scan, &att, &findings);
     assert!(html.starts_with("<!DOCTYPE html>"));
-    assert!(!html.contains("<script"));
+    assert!(!html.contains("<script src"));
+    assert_eq!(html.matches("<script>").count(), 1);
+    let body_before_script = html.split("<script>").next().unwrap();
+    assert!(!body_before_script.contains("<script"));
     assert!(!html.contains("http://") && !html.contains("https://"));
+    assert!(!html.contains('\u{2014}'));
+    assert!(html.contains("#f8f8f9") && html.contains("#0c0c0d"));
+    assert!(html.contains("#d94e2a") && html.contains("#f06a43"));
+    assert!(html.contains("booyaka:theme") && html.contains("embed"));
+    for banned in [
+        "#14161a", "#4d82c4", "#9fb4d8", "#0f172a", "#1e293b", "#334155", "#6366f1", "#7c3aed",
+        "#8b5cf6",
+    ] {
+        assert!(!html.contains(banned), "unexpected color {banned}");
+    }
     assert!(html.contains("1,589,091"));
     assert!(html.contains("(unattributed: mod folder not found)"));
 
@@ -209,6 +222,7 @@ fn report_is_self_contained_escapes_and_surfaces_unmapped() {
     evil.unmapped_blocks.insert("zzz".into(), [2, 900]);
     let html2 = build_html(&evil, &Attribution::default(), &[]);
     assert!(html2.contains("&lt;script&gt;&amp;.rws"));
+    assert!(!html2.split("<script>").next().unwrap().contains("<script"));
     assert!(html2.contains("New in 1.7 - not yet mapped"));
     let summary = summary_lines(&evil, &Attribution::default(), &[], None).join("\n");
     assert!(summary.find("zzz").unwrap() < summary.find("aaa").unwrap());
