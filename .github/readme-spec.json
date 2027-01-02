@@ -2,7 +2,7 @@
   "title": "rimsave-xray",
   "repo_slug": "rimsave-xray",
   "category": "RIMWORLD / PROFILER",
-  "meta_right": "v2.2.0 · RUST 1.77+ · MIT",
+  "meta_right": "v2.3.0 · RUST 1.77+ · MIT",
   "tagline": "Read-only RimWorld save profiler: byte attribution per section, per mod, and per component, with a ranked fix list.",
   "schematic": "radar",
   "status": "ok",
@@ -14,7 +14,7 @@
   ],
   "buttons": [
     {"label": "INSTALL EXE", "primary": true},
-    {"label": "RELEASE v2.2.0"},
+    {"label": "RELEASE v2.3.0"},
     {"label": "CARGO INSTALL"}
   ],
   "pipeline": [
